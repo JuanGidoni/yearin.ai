@@ -1,0 +1,57 @@
+{
+  "name": "vibed",
+  "version": "2026.0.0",
+  "description": "Your year with AI coding agents, vibed. One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. 100% local.",
+  "keywords": [
+    "ai",
+    "wrapped",
+    "recap",
+    "year-in-review",
+    "vibe-coding",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "opencode",
+    "copilot",
+    "cursor",
+    "tokens",
+    "stats",
+    "cli"
+  ],
+  "author": "midudev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/midudev/vibed.git"
+  },
+  "homepage": "https://github.com/midudev/vibed#readme",
+  "type": "module",
+  "bin": {
+    "vibed": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "build:site": "bun scripts/build.ts site",
+    "dev:site": "bun scripts/dev-site.ts",
+    "start": "bun scripts/build.ts pkg && node dist/cli.js",
+    "prices": "bun scripts/prices.ts",
+    "logos": "bun scripts/logos.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit -p .",
+    "prepublishOnly": "bun run build && bun test",
+    "pack:check": "bun run build && npm pack --dry-run"
+  },
+  "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.106.0",
+    "@types/bun": "latest",
+    "@types/node": "^24.0.0",
+    "mediabunny": "^1.66.5"
+  }
+}

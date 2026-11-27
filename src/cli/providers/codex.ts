@@ -1,0 +1,139 @@
+// OpenAI Codex CLI: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl and history.jsonl.
+import { join } from "node:path";
+import { Collector, projectKey, type Usage } from "../collector.ts";
+import { eachJSONL, exists, home, isInjected, textOf, walk, type FileTask } from "../fsutil.ts";
+import { eachLine } from "../lines.ts";
+import type { Provider } from "./types.ts";
+
+const root = () => process.env.CODEX_HOME || home(".codex");
+
+const usageOf = (u: any): Usage => {
+  const cached = u.cached_input_tokens || 0;
+  return {
+    input: Math.max(0, (u.input_tokens || 0) - cached),
+    output: u.output_tokens || 0,
+    cacheRead: cached,
+    cacheWrite: u.cache_write_input_tokens || 0,
+    reasoning: u.reasoning_output_tokens || 0,
+  };
+};
+
+const parseArgs = (a: unknown): any => {
+  if (typeof a !== "string") return a;
+  try {
+    return JSON.parse(a);
+  } catch {
+    return { input: a };
+  }
+};
+
+function parseFile(file: string, c: Collector) {
+  let session = /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(file)?.[1] || file;
+  let project = "";
+  let model = "";
+  let prevTotal = -1;
+  // newer Codex writes token_usage_record per response and user_message events; older files only have
+  // token_count totals and raw user messages. Keep the fallbacks until we know which kind this file is.
+  let hasRecords = false;
+  let hasUserEvents = false;
+  const counts: [string, number, Usage][] = [];
+  const rawPrompts: [number, string][] = [];
+  eachLine(
+    file,
+    // tool outputs and reasoning blobs are most of the bytes and carry nothing we need
+    (head) => !head.includes('"function_call_output"') && !head.includes('"custom_tool_call_output"') && !head.includes('"type":"reasoning"') && !head.includes('"type":"world_state"'),
+    (line) => {
+      let o: any;
+      try {
+        o = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const p = o.payload || {};
+      const t = Date.parse(o.timestamp);
+      switch (o.type) {
+        case "session_meta":
+          if (p.id) session = p.id;
+          if (p.cwd) project = projectKey(p.cwd);
+          if (p.model) model = p.model;
+          break;
+        case "turn_context":
+          if (p.model) model = p.model;
+          if (p.cwd && !project) project = projectKey(p.cwd);
+          break;
+        case "token_usage_record":
+          hasRecords = true;
+          if (p.usage) c.usage("codex", p.model || model, t, usageOf(p.usage), { session, project });
+          break;
+        case "event_msg":
+          if (p.type === "token_count" && p.info) {
+            const total = p.info.total_token_usage?.total_tokens;
+            // the same totals get re-emitted; only count when they move
+            if (typeof total === "number" && total === prevTotal) break;
+            if (typeof total === "number") prevTotal = total;
+            const last = p.info.last_token_usage;
+            if (last) counts.push([model, t, usageOf(last)]);
+          } else if (p.type === "user_message" && typeof p.message === "string") {
+            hasUserEvents = true;
+            if (!isInjected(p.message)) c.prompt("codex", t, p.message, { session, project });
+          } else if (p.type === "turn_aborted") c.interrupt(t);
+          break;
+        case "response_item":
+          if (p.type === "message") {
+            const msg = textOf(p.content);
+            if (p.role === "user" && msg && !isInjected(msg)) rawPrompts.push([t, msg]);
+            else if (p.role === "assistant") c.assistantText(msg, t);
+            else if (p.role === "developer" && msg.startsWith("<turn_aborted>")) c.interrupt(t);
+          } else if (p.type === "function_call") {
+            c.tool("codex", p.name, t, normalize(p.name, parseArgs(p.arguments)));
+          } else if (p.type === "custom_tool_call") {
+            c.tool("codex", p.name, t, normalize(p.name, { input: p.input }));
+          } else if (p.type === "local_shell_call") {
+            c.tool("codex", "shell", t, { command: p.action?.command });
+          }
+          c.session("codex", session, t, project);
+          break;
+      }
+    },
+  );
+  if (!hasRecords) for (const [m, t, u] of counts) c.usage("codex", m, t, u, { session, project });
+  if (!hasUserEvents) for (const [t, msg] of rawPrompts) c.prompt("codex", t, msg, { session, project });
+}
+
+/** Codex tools take JS or patches as a string; turn them into the shapes Collector.tool understands. */
+function normalize(name: string, args: any) {
+  if (!args || typeof args !== "object") return args;
+  const input = typeof args.input === "string" ? args.input : undefined;
+  if (input?.includes("*** Begin Patch")) return { patch: input };
+  if (name === "exec" && input) {
+    // exec runs JS like Promise.all([["label","git status && ls"], …]): pull the shell strings out
+    const cmds: string[] = [];
+    for (const m of input.matchAll(/\[\s*"[^"\n]{0,40}"\s*,\s*"((?:[^"\\]|\\.){1,400})"/g)) cmds.push(m[1].replace(/\\"/g, '"'));
+    return { command: cmds.join("\n") || input.slice(0, 200) };
+  }
+  return args;
+}
+
+export const codex: Provider = {
+  id: "codex",
+  name: "Codex",
+  discover(from) {
+    const r = root();
+    const tasks: FileTask[] = [];
+    for (const dir of ["sessions", "archived_sessions"]) {
+      for (const f of walk(join(r, dir), (n) => n.endsWith(".jsonl"), from, 5)) tasks.push({ provider: "codex", path: f.path, size: f.size, mtime: f.mtime, group: "codex:" + f.path });
+    }
+    return tasks;
+  },
+  parse: parseFile,
+  post(c, merged) {
+    const file = join(root(), "history.jsonl");
+    if (!exists(file)) return;
+    eachJSONL(file, (h) => {
+      const t = typeof h.ts === "number" ? h.ts * 1000 : Date.parse(h.ts);
+      if (!c.in(t) || typeof h.text !== "string") return;
+      if (merged.sessions["codex:" + h.session_id]?.prompts > 0) return;
+      c.prompt("codex", t, h.text, { session: h.session_id });
+    });
+  },
+};

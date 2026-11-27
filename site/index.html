@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <title>vibed — share your year with AI agents</title>
+    <meta name="description" content="One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. 100% local." />
+    <meta property="og:title" content="vibed — share your year with AI agents" />
+    <meta property="og:description" content="npx vibed · stats and a video of your year with AI coding agents. Runs 100% on your machine." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="%SITE_URL%/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <link rel="canonical" href="%SITE_URL%/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="%SITE_URL%/og.png" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="site.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="/" aria-label="vibed, 2026 edition">
+        <span class="px word">vibed</span>
+        <span class="px tag">2026</span>
+      </a>
+      <a class="gh" href="%REPO_URL%" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c6.63 0 12 5.276 12 11.79-.001 5.067-3.29 9.567-8.175 11.187-.6.118-.825-.25-.825-.56 0-.398.015-1.665.015-3.242 0-1.105-.375-1.813-.81-2.181 2.67-.295 5.475-1.297 5.475-5.822 0-1.297-.465-2.344-1.23-3.169.12-.295.54-1.503-.12-3.125 0 0-1.005-.324-3.3 1.209a11.32 11.32 0 00-3-.398c-1.02 0-2.04.133-3 .398-2.295-1.518-3.3-1.209-3.3-1.209-.66 1.622-.24 2.83-.12 3.125-.765.825-1.23 1.887-1.23 3.169 0 4.51 2.79 5.527 5.46 5.822-.345.294-.66.81-.765 1.577-.69.31-2.415.81-3.495-.973-.225-.354-.9-1.223-1.845-1.209-1.005.015-.405.56.015.781.51.28 1.095 1.327 1.23 1.666.24.663 1.02 1.93 4.035 1.385 0 .988.015 1.916.015 2.196 0 .31-.225.664-.825.56C3.303 21.374-.003 16.867 0 11.791 0 5.276 5.37 0 12 0z"></path></svg>
+        <span>GitHub</span>
+      </a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <!--TILES-->
+        <h1 class="px">Share your year with AI&nbsp;agents.</h1>
+        <p class="lede">One command reads the local history of Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more, and turns it into stats and a 9:16 video to share.</p>
+        <div class="cmd" id="cmd">
+          <span class="prompt px" aria-hidden="true">$</span>
+          <code class="px" id="cmd-text">npx vibed</code>
+          <button class="copy-btn" id="copy" type="button" aria-label="Copy command">Copy</button>
+        </div>
+        <p class="fine">Runs 100% on your machine. No account, nothing uploaded. Node 18+.</p>
+      </section>
+
+      <section class="watch" id="watch">
+        <div class="watch-head">
+          <h2 class="px">Your year in 39&nbsp;seconds.</h2>
+          <p>Ten scenes, your numbers, an original soundtrack. Try it on the sample below.</p>
+        </div>
+        <div class="watch-grid">
+          <ol class="chapters" id="chapters" aria-label="Scenes"></ol>
+          <figure class="demo">
+            <div class="phone" id="phone">
+              <canvas id="demo" width="270" height="480" aria-label="Demo video with sample data"></canvas>
+              <button class="sound" id="sound" type="button" aria-pressed="false">Sound off</button>
+            </div>
+            <figcaption>Sample data · yours comes from <code>npx vibed</code></figcaption>
+          </figure>
+          <div class="studio">
+            <p class="label px">Soundtrack</p>
+            <div class="seg" id="tracks" role="radiogroup" aria-label="Soundtrack">
+              <label><input type="radio" name="track" value="pixel" checked /><span>8-bit</span></label>
+              <label><input type="radio" name="track" value="neon" /><span>Neon</span></label>
+              <label><input type="radio" name="track" value="none" /><span>Off</span></label>
+            </div>
+            <p class="label px">Your handle</p>
+            <label class="handle"><span class="px">@</span><input id="demo-handle" placeholder="you" maxlength="20" autocomplete="off" spellcheck="false" /></label>
+            <p class="hint">Type it and the video jumps to your card.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="band">
+        <h2>Reads every agent you use</h2>
+        <ul class="agents">
+          <li data-agent="claude"><span class="logo" aria-hidden="true"></span>Claude Code</li>
+          <li data-agent="codex"><span class="logo" aria-hidden="true"></span>Codex</li>
+          <li data-agent="gemini"><span class="logo" aria-hidden="true"></span>Gemini CLI</li>
+          <li data-agent="cursor"><span class="logo" aria-hidden="true"></span>Cursor</li>
+          <li data-agent="opencode"><span class="logo" aria-hidden="true"></span>OpenCode</li>
+          <li data-agent="copilot"><span class="logo" aria-hidden="true"></span>Copilot CLI</li>
+          <li data-agent="amp"><span class="logo" aria-hidden="true"></span>Amp</li>
+          <li data-agent="droid"><span class="logo" aria-hidden="true"></span>Droid</li>
+          <li data-agent="qwen"><span class="logo" aria-hidden="true"></span>Qwen Code</li>
+          <li data-agent="kimi"><span class="logo" aria-hidden="true"></span>Kimi Code</li>
+          <li data-agent="pi"><span class="logo" aria-hidden="true"></span>Pi</li>
+          <li data-agent="goose"><span class="logo" aria-hidden="true"></span>Goose</li>
+          <li data-agent="cline"><span class="logo" aria-hidden="true"></span>Cline</li>
+          <li data-agent="roo"><span class="logo" aria-hidden="true"></span>Roo Code</li>
+          <li data-agent="kilo"><span class="logo" aria-hidden="true"></span>Kilo Code</li>
+          <li data-agent="openclaw"><span class="logo" aria-hidden="true"></span>OpenClaw</li>
+        </ul>
+      </section>
+
+      <section class="steps">
+        <div>
+          <b class="px">01</b>
+          <h3>Run it</h3>
+          <p><code>npx vibed</code> in any terminal. No install, no login.</p>
+        </div>
+        <div>
+          <b class="px">02</b>
+          <h3>It reads your year</h3>
+          <p>Tokens, cost at API prices, models, streaks, peak hours, tools, languages, habits. Gigabytes of logs in about a second.</p>
+        </div>
+        <div>
+          <b class="px">03</b>
+          <h3>Watch &amp; share</h3>
+          <p>A local page opens with your stats and a vertical video with music. Add your handle and download the MP4.</p>
+        </div>
+      </section>
+
+      <section class="levels">
+        <h2 class="px">Which one are you?</h2>
+        <p>Your year ends with a title. vibed checks your habits against twelve of them and gives you the one you beat by the most.</p>
+        <ul class="lv">
+          <li data-level="whale"><b>The Token Whale</b><span>Burn through 2 billion tokens in a year.</span></li>
+          <li data-level="polite"><b>The Diplomat</b><span>Say please or thanks in 1 of every 8 prompts.</span></li>
+          <li data-level="owl"><b>The Night Owl</b><span>Send 18% of your prompts between midnight and 5 AM.</span></li>
+          <li data-level="bird"><b>The Early Bird</b><span>Get 22% of your prompts in before 9 AM.</span></li>
+          <li data-level="streak"><b>The Machine</b><span>Show up 30 days in a row.</span></li>
+          <li data-level="marathon"><b>The Marathoner</b><span>Keep one session going for 6 hours of active work.</span></li>
+          <li data-level="poly"><b>The Polyglot</b><span>Work with 4 or more different agents.</span></li>
+          <li data-level="weekend"><b>The Weekend Warrior</b><span>Put a third of your prompts on weekends.</span></li>
+          <li data-level="boss"><b>The Director</b><span>Stop your agent mid-answer in 6% of your prompts.</span></li>
+          <li data-level="delegator"><b>The Delegator</b><span>Set off 25 tool calls per prompt on average.</span></li>
+          <li data-level="spicy"><b>The Hothead</b><span>Swear in 4% of your prompts. They had it coming.</span></li>
+          <li data-level="vibe"><b>The Vibe Coder</b><span>None of the above: steady prompts, good taste.</span></li>
+        </ul>
+      </section>
+      <section class="private">
+        <h2 class="px">Private by design</h2>
+        <p>vibed never talks to the network. It reads the files your agents already keep on disk, serves the page on <code>localhost</code> and your browser encodes the video. Your prompts never leave your computer.</p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span class="px">npx vibed</span>
+      <span>2026 edition · nothing leaves your machine</span>
+    </footer>
+  </body>
+</html>

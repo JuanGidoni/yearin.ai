@@ -47,10 +47,17 @@ interface Planet {
   ctx: CanvasRenderingContext2D;
   img: ImageData;
   px: Uint32Array;
-  n: number; // planet diameter in art pixels
-  w: number;
-  h: number;
-  pal: number[];
+  /** pre-rendered background with back ring (copied in one typed-array set per frame) */
+  back: Uint32Array;
+  /** precomputed front ring pixels: interleaved [pixelIndex, colorAbgr] */
+  front: Uint32Array;
+  /** precomputed sphere pixels (only pixels inside d2 <= 1) */
+  sIdx: Uint32Array;
+  sLon: Float32Array;
+  sLat: Float32Array;
+  /** base lighting level (0..3), or 4 if on the lit rim */
+  sBase: Uint8Array;
+  pal: Uint32Array;
   kind: (typeof KIND)[string];
   seed: number;
 }
@@ -71,33 +78,32 @@ function setupPlanet(tile: HTMLElement, i: number): Planet | null {
   cv.style.height = `${(h / n) * 100}%`;
   const ctx = cv.getContext("2d")!;
   const img = ctx.createImageData(w, h);
-  return { cv, ctx, img, px: new Uint32Array(img.data.buffer), n, w, h, pal: (PALETTES[name] || PALETTES.violet).map(abgr), kind, seed: i * 17.3 };
-}
-
-const LX = -0.55, LY = -0.62, LZ = 0.56; // light from the upper left, a little in front
-
-function drawPlanet(p: Planet, t: number) {
-  const { px, n, w, h, pal, kind } = p;
-  px.fill(0);
+  const pal = new Uint32Array((PALETTES[name] || PALETTES.violet).map(abgr));
   const cx = w / 2, cy = h / 2, R = n / 2;
   const ringA = n * 0.92, ringB = n * 0.2;
-  const ring = (front: boolean) => {
+  const back = new Uint32Array(w * h);
+  const frontList: number[] = [];
+  if (kind.ring) {
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const dy = y + 0.5 - cy;
-        if (front ? dy < 0 : dy >= 0) continue;
-        const e = ((x + 0.5 - cx) / ringA) ** 2 + (dy / ringB) ** 2;
+        const dx = x + 0.5 - cx;
+        const e = (dx / ringA) ** 2 + (dy / ringB) ** 2;
         if (e < 0.62 || e > 1) continue;
-        // planet blocks the ring behind it
-        if (!front && (x + 0.5 - cx) ** 2 + dy ** 2 < R * R) continue;
+        const front = dy >= 0;
+        if (!front && dx * dx + dy * dy < R * R) continue;
         const band = e < 0.78 ? 3 : e < 0.88 ? 2 : 1;
         const th = BAYER[(y & 3) * 4 + (x & 3)];
         const shade = (x - cx) / ringA < -0.2 + th * 0.4 ? band + 1 : band;
-        px[y * w + x] = pal[Math.min(4, shade)];
+        const col = pal[Math.min(4, shade)];
+        if (front) frontList.push(y * w + x, col);
+        else back[y * w + x] = col;
       }
-  };
-  if (kind.ring) ring(false);
-  const rot = t * kind.speed + p.seed;
+  }
+  const idxList: number[] = [];
+  const lonList: number[] = [];
+  const latList: number[] = [];
+  const baseList: number[] = [];
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const nx = (x + 0.5 - cx) / R, ny = (y + 0.5 - cy) / R;
@@ -106,24 +112,56 @@ function drawPlanet(p: Planet, t: number) {
       const nz = Math.sqrt(1 - d2);
       const lit = Math.max(0, nx * LX + ny * LY + nz * LZ);
       const th = BAYER[(y & 3) * 4 + (x & 3)];
-      // longitude spins with time; latitude is fixed
-      const lon = Math.atan2(nx, nz) / (Math.PI * 2) + rot;
-      const lat = Math.asin(ny);
-      let feature: number;
-      if (kind.gas) {
-        const warp = noise(lon * 8, lat * 3 + p.seed, 8) * 1.6;
-        feature = Math.sin(lat * 9 + warp) > 0.15 ? 1 : 0;
-      } else {
-        const v = noise(lon * 10, lat * 4 + p.seed, 10) * 0.65 + noise(lon * 22, lat * 9 + p.seed, 22) * 0.35;
-        feature = v > 0.56 ? 1 : 0;
-      }
-      let level = Math.floor(lit * 3.2 + th * 0.9 + 0.35); // 0..3 with dithered edges
-      level = Math.max(0, Math.min(3, level)) + feature;
-      // a thin lit rim
+      let level = Math.max(0, Math.min(3, Math.floor(lit * 3.2 + th * 0.9 + 0.35)));
       if (d2 > 0.86 && lit > 0.45) level = 4;
-      px[y * w + x] = pal[Math.min(4, level)];
+      idxList.push(y * w + x);
+      lonList.push(Math.atan2(nx, nz) / (Math.PI * 2));
+      latList.push(Math.asin(ny));
+      baseList.push(level);
     }
-  if (kind.ring) ring(true);
+  return {
+    cv,
+    ctx,
+    img,
+    px: new Uint32Array(img.data.buffer),
+    back,
+    front: new Uint32Array(frontList),
+    sIdx: new Uint32Array(idxList),
+    sLon: new Float32Array(lonList),
+    sLat: new Float32Array(latList),
+    sBase: new Uint8Array(baseList),
+    pal,
+    kind,
+    seed: i * 17.3,
+  };
+}
+
+const LX = -0.55, LY = -0.62, LZ = 0.56; // light from the upper left, a little in front
+
+function drawPlanet(p: Planet, t: number) {
+  const { px, back, front, sIdx, sLon, sLat, sBase, pal, kind, seed } = p;
+  px.set(back);
+  const rot = t * kind.speed + seed;
+  const gas = kind.gas;
+  for (let k = 0, len = sIdx.length; k < len; k++) {
+    const base = sBase[k];
+    if (base === 4) {
+      px[sIdx[k]] = pal[4];
+      continue;
+    }
+    const lon = sLon[k] + rot;
+    const lat = sLat[k];
+    let feature: number;
+    if (gas) {
+      const warp = noise(lon * 8, lat * 3 + seed, 8) * 1.6;
+      feature = Math.sin(lat * 9 + warp) > 0.15 ? 1 : 0;
+    } else {
+      const v = noise(lon * 10, lat * 4 + seed, 10) * 0.65 + noise(lon * 22, lat * 9 + seed, 22) * 0.35;
+      feature = v > 0.56 ? 1 : 0;
+    }
+    px[sIdx[k]] = pal[base + feature];
+  }
+  for (let k = 0, len = front.length; k < len; k += 2) px[front[k]] = front[k + 1];
   p.ctx.putImageData(p.img, 0, 0);
 }
 
@@ -213,6 +251,19 @@ function sky(canvas: HTMLCanvasElement) {
   return { resize, draw };
 }
 
+/** A tile's logo as standalone SVG markup, in its tint, for the minigame's ship. */
+function logoSVG(tile: HTMLElement) {
+  const ref = tile.querySelector(".glyph.top use")?.getAttribute("href");
+  const sym = ref ? document.querySelector(ref) : null;
+  if (!sym) return "";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", sym.getAttribute("viewBox") || "0 0 24 24");
+  svg.setAttribute("color", getComputedStyle(tile).color);
+  svg.setAttribute("fill", "currentColor");
+  for (const c of sym.childNodes) svg.append(c.cloneNode(true));
+  return new XMLSerializer().serializeToString(svg);
+}
+
 // ── loop ────────────────────────────────────────────────────────────────────────────
 export function startTiles() {
   const hero = document.querySelector<HTMLElement>(".hero");
@@ -231,17 +282,59 @@ export function startTiles() {
     planet: setupPlanet(el, i),
     depth: Number(el.dataset.depth) || 1,
     phase: i * 1.7,
+    shown: true,
   }));
 
+  let winW = innerWidth, winH = innerHeight;
+  const syncShown = () => {
+    winW = innerWidth;
+    winH = innerHeight;
+    for (const tile of tiles) tile.shown = !!tile.el.offsetParent;
+  };
   let px = 0.5, py = 0.4, cx = 0.5, cy = 0.4, raf = 0, visible = true, last = performance.now(), t = 0, acc = 1;
+
+  // easter egg: a planet launches its agent into a bug-squashing minigame (bugs.ts). The hero's text sits
+  // above the tiles, so the planet under the pointer is found by position, not by the event's target.
+  const UI = "a, button, input, label, .cmd";
+  const planetAt = (e: MouseEvent) =>
+    e.target instanceof Element && e.target.closest(UI)
+      ? undefined
+      : tiles.find(({ el, planet, shown }) => {
+          if (!planet || !shown) return false;
+          const r = el.getBoundingClientRect();
+          return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) < r.width * 0.52;
+        });
+  const game = () => import("./bugs.ts");
+  let hot: (typeof tiles)[number] | undefined;
+  hero.addEventListener("click", async (e) => {
+    const tile = planetAt(e);
+    if (!tile) return;
+    const { play } = await game();
+    const color = (PALETTES[tile.el.dataset.planet!] || PALETTES.violet)[4];
+    play({ name: tile.el.dataset.name || "Your agent", color, logo: logoSVG(tile.el) }, { tile: tile.el, planet: tile.planet!.cv, size: tile.el.offsetWidth });
+  });
+
   addEventListener("pointermove", (e: PointerEvent) => {
-    px = e.clientX / innerWidth;
-    py = e.clientY / innerHeight;
+    px = e.clientX / winW;
+    py = e.clientY / winH;
+    if (e.pointerType !== "mouse" || !visible) return;
+    const h = planetAt(e);
+    if (h === hot) return;
+    hot?.el.classList.remove("hot");
+    h?.el.classList.add("hot");
+    hero.classList.toggle("on-planet", !!h);
+    if (h && !hot) game(); // warm it up
+    hot = h;
   }, { passive: true });
+
+  const syncScroll = () => {
+    skyCanvas.style.opacity = String(1 - Math.min(1, scrollY / (winH || 1)) * 0.5);
+  };
+  addEventListener("scroll", syncScroll, { passive: true });
 
   const paint = () => {
     s.draw(t);
-    for (const tile of tiles) if (tile.planet && tile.el.offsetParent) drawPlanet(tile.planet, t);
+    for (const tile of tiles) if (tile.planet && tile.shown) drawPlanet(tile.planet, t);
   };
   const frame = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -251,6 +344,7 @@ export function startTiles() {
     cy += (py - cy) * Math.min(1, dt * 4);
     // smooth 3D tilt every frame; the pixel art steps at 12 fps like a sprite animation
     for (const tile of tiles) {
+      if (!tile.shown) continue;
       const d = tile.depth;
       const ry = -14 + (cx - 0.5) * 50 * d;
       const rx = 12 - (cy - 0.5) * 40 * d;
@@ -263,7 +357,6 @@ export function startTiles() {
       acc = 0;
       paint();
     }
-    skyCanvas.style.opacity = String(1 - Math.min(1, scrollY / innerHeight) * 0.5);
     raf = visible && !document.hidden ? requestAnimationFrame(frame) : 0;
   };
   const resume = () => {
@@ -273,12 +366,18 @@ export function startTiles() {
     }
   };
   addEventListener("resize", () => {
+    syncShown();
     s.resize();
     paint();
-  });
+    syncScroll();
+  }, { passive: true });
+  syncShown();
   s.resize();
   paint();
-  requestAnimationFrame(() => skyCanvas.classList.add("on"));
+  requestAnimationFrame(() => {
+    skyCanvas.classList.add("on");
+    syncScroll();
+  });
   if (reduce) return;
   new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;

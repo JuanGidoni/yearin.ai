@@ -2,7 +2,8 @@
 // The same code draws the live preview and every exported frame, so what you see is what you download.
 import type { Stats } from "../shared/types.ts";
 import { compact, int, money, hour12, shortDate, WEEKDAYS, MONTHS, pct, duration as dur } from "../shared/format.ts";
-import { ICONS } from "./icons.ts";
+import { ACCENTS, archetypeAccent, iconPixels } from "./icons.ts";
+export { ACCENTS, archetypeAccent };
 import { agentMark, makerMark, markSVG, type Mark } from "../shared/logos.ts";
 
 export const W = 1080;
@@ -39,8 +40,6 @@ const CW = W - X * 2;
 const FG = "#ffffff";
 const DIM = "#8f8f8f";
 const FAINT = "#262626";
-// One saturated accent per scene on pure black: only the hero number and the data marks wear it.
-export const ACCENTS = ["#ff6b35", "#c6f432", "#38d9ff", "#ff5cd6", "#a78bff", "#ffd23f"];
 let ACC = ACCENTS[0];
 /** accent at `t` brightness over black (sequential ramp of one hue) */
 const shade = (hex: string, t: number) => {
@@ -49,22 +48,6 @@ const shade = (hex: string, t: number) => {
   return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
 };
 const ramp = (hex: string) => ["#141414", shade(hex, 0.3), shade(hex, 0.52), shade(hex, 0.76), hex];
-// each archetype has its own color (no two alike), picked to match its icon
-const ARCHETYPE_COLORS: Record<string, string> = {
-  whale: "#3d8bff", // deep blue sea
-  streak: "#ff3b3b", // the flame
-  polite: "#ff6fae", // the heart
-  owl: "#9b7bff", // night
-  bird: "#ffd23f", // the sun
-  marathon: "#e8b77a", // hourglass sand
-  poly: "#38d9ff",
-  weekend: "#c6f432",
-  boss: "#ff8a2b",
-  delegator: "#2de0b4",
-  spicy: "#e040fb", // electric
-  vibe: "#ffffff",
-};
-export const archetypeAccent = (id: string) => ARCHETYPE_COLORS[id] || ACCENTS[[...id].reduce((a, ch) => a + ch.charCodeAt(0), 0) % ACCENTS.length];
 
 // ── easing & timing ────────────────────────────────────────────────────────────────
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -130,11 +113,13 @@ interface Glyphs {
   rects: Float32Array;
 }
 const glyphCache = new Map<string, Glyphs>();
+let probeCtx: Ctx | null = null;
+const getProbe = () => (probeCtx ??= makeCanvas(8, 8).getContext("2d") as Ctx);
 function glyphs(text: string, size: number, color: string, seed: number): Glyphs {
   const key = text + "|" + size + "|" + color + "|" + seed;
   let g = glyphCache.get(key);
   if (g) return g;
-  const probe = makeCanvas(8, 8).getContext("2d") as Ctx;
+  const probe = getProbe();
   font(probe, "pixel", size);
   const m = probe.measureText(text);
   const asc = Math.ceil(m.actualBoundingBoxAscent || size * 0.8);
@@ -243,27 +228,46 @@ function pixelText(c: Ctx, text: string, x: number, y: number, size: number, p: 
   // clipped or not, or once the browser caches the raster on the GPU). The player only ever scales uniformly.
   const t = c.getTransform();
   const s = t.a || 1;
-  const g = glyphs(text, Math.round(size * s * 100) / 100, o.color || FG, o.seed || 1);
+  const scaled = Math.round(size * s * 100) / 100;
+  const color = o.color || FG;
+  // Fast path once the dissolve is finished (especially hot during count-up numbers): draw directly at the exact
+  // same integer device pixels with zero offscreen canvas, zero getImageData, and zero glyphCache churn.
+  if (p >= 1) {
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    font(c, "pixel", scaled);
+    const w = Math.ceil(c.measureText(text).width);
+    const tw = w / s;
+    const pen = o.align === "center" ? x - tw / 2 : o.align === "right" ? x - tw - PAD : x + PAD;
+    const left = Math.round(pen * s + t.e);
+    const base = Math.round(y * t.d + t.f);
+    c.fillStyle = color;
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+    c.fillText(text, left, base);
+    c.restore();
+    return;
+  }
+  const g = glyphs(text, scaled, color, o.seed || 1);
   const tw = (g.w - PAD * 2) / s;
   const pen = o.align === "center" ? x - tw / 2 : o.align === "right" ? x - tw - PAD : x + PAD;
   const left = Math.round(pen * s + t.e) - PAD;
   const top = Math.round(y * t.d + t.f) - g.asc;
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
-  if (p < 1) {
-    // one path for all the blocks in: their union has no seams between neighbours
-    const r = g.rects;
-    let shown = 0;
-    c.beginPath();
-    for (let i = 0; i < r.length; i += 5)
-      if (r[i] < p) {
-        c.rect(left + r[i + 1], top + r[i + 2], r[i + 3], r[i + 4]);
-        shown++;
-      }
-    if (shown) c.clip();
-    else return c.restore();
+  // one path for all the blocks in: their union has no seams between neighbours
+  const r = g.rects;
+  let shown = 0;
+  c.beginPath();
+  for (let i = 0; i < r.length; i += 5)
+    if (r[i] < p) {
+      c.rect(left + r[i + 1], top + r[i + 2], r[i + 3], r[i + 4]);
+      shown++;
+    }
+  if (shown) {
+    c.clip();
+    c.drawImage(g.canvas as CanvasImageSource, left, top);
   }
-  c.drawImage(g.canvas as CanvasImageSource, left, top);
   c.restore();
 }
 
@@ -298,7 +302,13 @@ function bigNumber(c: Ctx, text: string, y: number, p: number, max = 300) {
   pixelText(c, text, X - 6, y, size, p < 1 ? Math.min(1, p * 1.6) : 1, { seed: text.length, color: ACC });
 }
 
-function heatmap(c: Ctx, s: Stats, x: number, y: number, cell: number, gap: number, reveal: number, highlight = 0) {
+interface HeatCell {
+  col: number;
+  row: number;
+  level: number;
+  streak: boolean;
+}
+function buildHeatmap(s: Stats): { cells: HeatCell[]; monthCols: number[] } {
   const year = s.year;
   const start = new Date(year, 0, 1);
   const offset = start.getDay();
@@ -306,44 +316,96 @@ function heatmap(c: Ctx, s: Stats, x: number, y: number, cell: number, gap: numb
   const vals = [...days.values()].filter((v) => v > 0).sort((a, b) => a - b);
   const q = (f: number) => vals[Math.floor((vals.length - 1) * f)] || 0;
   const qs = [q(0.25), q(0.5), q(0.8)];
-  const total = new Date(year, 11, 31).getTime() - start.getTime();
-  const step = cell + gap;
-  const cols = 53;
+  const total = Math.round((new Date(year, 11, 31).getTime() - start.getTime()) / 86400000);
   const streak = s.streak;
-  const colors = ramp(ACC);
-  for (let i = 0; i <= total / 86400000 + 0.5; i++) {
+  const hasStreak = streak.longest > 1;
+  const cells: HeatCell[] = [];
+  for (let i = 0; i <= total; i++) {
     const d = new Date(year, 0, 1 + i);
     const k = `${year}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const idx = i + offset;
-    const col = Math.floor(idx / 7), row = idx % 7;
-    if (col / cols > reveal) continue;
     const v = days.get(k) || 0;
     const level = v <= 0 ? 0 : v <= qs[0] ? 1 : v <= qs[1] ? 2 : v <= qs[2] ? 3 : 4;
-    c.fillStyle = colors[level];
-    c.fillRect(x + col * step, y + row * step, cell, cell);
-    if (highlight > 0 && streak.longest > 1 && k >= streak.start && k <= streak.end) {
-      c.save();
-      c.globalAlpha = highlight;
-      c.strokeStyle = FG;
-      c.lineWidth = 2;
-      c.strokeRect(x + col * step - 2, y + row * step - 2, cell + 4, cell + 4);
-      c.restore();
+    cells.push({ col: Math.floor(idx / 7), row: idx % 7, level, streak: hasStreak && k >= streak.start && k <= streak.end });
+  }
+  const startMs = start.getTime();
+  const monthCols = [0, 3, 6, 9].map((m) => Math.floor((new Date(year, m, 1).getTime() - startMs) / 86400000 / 7));
+  return { cells, monthCols };
+}
+
+function drawHeatmap(c: Ctx, cells: HeatCell[], x: number, y: number, cell: number, gap: number, reveal: number, highlight = 0) {
+  const step = cell + gap;
+  const maxCol = reveal * 53;
+  const colors = ramp(ACC);
+  for (let i = 0; i < cells.length; i++) {
+    const d = cells[i];
+    if (d.col > maxCol) continue;
+    c.fillStyle = colors[d.level];
+    c.fillRect(x + d.col * step, y + d.row * step, cell, cell);
+  }
+  if (highlight > 0) {
+    c.save();
+    c.globalAlpha = highlight;
+    c.strokeStyle = FG;
+    c.lineWidth = 2;
+    for (let i = 0; i < cells.length; i++) {
+      const d = cells[i];
+      if (d.streak && d.col <= maxCol) c.strokeRect(x + d.col * step - 2, y + d.row * step - 2, cell + 4, cell + 4);
     }
+    c.restore();
   }
 }
 
-function drawIcon(c: Ctx, id: string, cx: number, cy: number, px: number, p: number) {
-  const rows = ICONS[id] || ICONS.vibe;
-  const n = rows.length;
-  const left = cx - (rows[0].length * px) / 2, top = cy - (n * px) / 2;
-  c.fillStyle = ACC;
-  for (let r = 0; r < n; r++)
-    for (let k = 0; k < rows[r].length; k++) {
-      if (rows[r][k] !== "1") continue;
-      const th = hash(r * 31 + k) * 0.6 + (r / n) * 0.4;
+/** the archetype's pixel icon, `size` px wide, pixels popping in from the top as `p` goes 0 → 1 */
+function drawIcon(c: Ctx, id: string, cx: number, cy: number, size: number, p: number, color = ACC, shadow = false) {
+  if (p <= 0) return;
+  const { w, h, px: dots } = iconPixels(id, color);
+  const px = Math.max(2, Math.round(size / Math.max(w, h)));
+  const gap = px >= 10 ? 2 : px >= 6 ? 1 : 0;
+  const left = Math.round(cx - (w * px) / 2), top = Math.round(cy - (h * px) / 2);
+  if (shadow) c.fillStyle = "#222222";
+  for (const d of dots) {
+    if (p < 1) {
+      const th = hash(d.y * 31 + d.x) * 0.6 + (d.y / h) * 0.4;
       if (th > p) continue;
-      c.fillRect(left + k * px, top + r * px, px - 2, px - 2);
     }
+    if (!shadow) c.fillStyle = d.color;
+    c.fillRect(left + d.x * px, top + d.y * px, px - gap, px - gap);
+  }
+}
+
+const ACHIEVEMENTS: [string, string][] = [
+  ["whale", "Token Whale"],
+  ["polite", "Diplomat"],
+  ["owl", "Night Owl"],
+  ["bird", "Early Bird"],
+  ["streak", "Machine"],
+  ["marathon", "Marathoner"],
+  ["poly", "Polyglot"],
+  ["weekend", "Weekend"],
+  ["boss", "Director"],
+  ["delegator", "Delegator"],
+  ["spicy", "Hothead"],
+  ["vibe", "Vibe Coder"],
+];
+
+/** All achievements unlocked by `s` (the primary archetype is always included). */
+function unlockedAchievements(s: Stats): Set<string> {
+  const t = s.totals;
+  const per100 = (n: number) => (t.prompts ? (n / t.prompts) * 100 : 0);
+  const set = new Set<string>([s.archetype.id]);
+  if (t.tokens >= 2e9) set.add("whale");
+  if (per100(s.words.please + s.words.thanks) >= 12) set.add("polite");
+  if (s.nightShare >= 0.18) set.add("owl");
+  if (s.earlyShare >= 0.22) set.add("bird");
+  if (s.streak.longest >= 30) set.add("streak");
+  if ((s.longestSession?.ms || 0) >= 6 * 3600000) set.add("marathon");
+  if (s.agents.length >= 4) set.add("poly");
+  if (s.weekendShare >= 0.33) set.add("weekend");
+  if (per100(s.words.interrupts) >= 6) set.add("boss");
+  if (t.prompts && t.toolCalls / t.prompts >= 25) set.add("delegator");
+  if (per100(s.words.swears) >= 4) set.add("spicy");
+  return set;
 }
 
 // Brand marks: SVGs rasterized once (white), drawn like any image. Monogram when there is no logo.
@@ -389,16 +451,185 @@ function markBeside(c: Ctx, m: Mark | null, x: number, baseline: number, textSiz
   return size + Math.round(textSize * 0.42);
 }
 
+// ── ambient scene backgrounds (low-opacity pixel motion in the scene's accent) ─────
+function bgIntro(c: Ctx, tt: number) {
+  // gentle twinkling pixel stars that emerge as the initial noise settles
+  const fade = seg(tt, 0.4, 1.5);
+  if (fade <= 0) return;
+  c.fillStyle = ACC;
+  for (let i = 0; i < 48; i++) {
+    const x = Math.floor(hash(i * 2.3) * 30) * 36 + 18;
+    const y = Math.floor(hash(i * 6.1) * 53) * 36 + 18;
+    const tw = 0.5 + 0.5 * Math.sin(tt * (2 + hash(i * 4.7) * 3) + i * 1.9);
+    c.globalAlpha = fade * (0.04 + hash(i * 8.3) * 0.14) * tw;
+    const sz = hash(i * 11.1) > 0.78 ? 14 : 8;
+    c.fillRect(x, y, sz, sz);
+  }
+  c.globalAlpha = 1;
+}
+
+function bgTokens(c: Ctx, tt: number, tokens: number) {
+  // token rain with per-stream opacity & fading trail for depth
+  const density = clamp(Math.log10(Math.max(10, tokens)) / 11, 0.2, 1);
+  const count = Math.round(70 * density);
+  c.fillStyle = ACC;
+  for (let i = 0; i < count; i++) {
+    const sx = Math.floor(hash(i * 1.7) * 30) * 36 + 18;
+    const speed = 180 + hash(i * 9.1) * 520;
+    const baseAlpha = 0.06 + hash(i * 13.7) * 0.24;
+    const y = ((hash(i * 4.3) * H + tt * speed) % (H + 240)) - 120;
+    for (let k = 0; k < 5; k++) {
+      c.globalAlpha = baseAlpha * (1 - k * 0.19);
+      c.fillRect(sx, y - k * 36, 14, 14);
+    }
+  }
+  c.globalAlpha = 1;
+}
+
+function bgCost(c: Ctx, tt: number) {
+  // rising pixel bars / value columns drifting upward with varied opacity
+  c.fillStyle = ACC;
+  for (let i = 0; i < 44; i++) {
+    const sx = Math.floor(hash(i * 2.9) * 30) * 36 + 18;
+    const speed = 110 + hash(i * 7.3) * 260;
+    const baseAlpha = 0.05 + hash(i * 11.7) * 0.16;
+    const y = H + 140 - ((hash(i * 5.1) * (H + 280) + tt * speed) % (H + 280));
+    const len = 2 + Math.floor(hash(i * 3.7) * 3);
+    for (let k = 0; k < len; k++) {
+      c.globalAlpha = baseAlpha * (1 - k * 0.24);
+      c.fillRect(sx, y + k * 28, 16, 12);
+    }
+  }
+  c.globalAlpha = 1;
+}
+
+function bgDays(c: Ctx, tt: number) {
+  // diagonal calendar-grid wave pulsing softly across the background
+  c.fillStyle = ACC;
+  const step = 72;
+  for (let r = 0; r < 27; r++)
+    for (let col = 0; col < 15; col++) {
+      const wave = Math.sin(col * 0.45 + r * 0.3 - tt * 2.4);
+      if (wave < 0.25) continue;
+      const n = hash(r * 31 + col * 17);
+      if (n < 0.42) continue;
+      c.globalAlpha = (wave - 0.25) * 0.16 * (0.5 + n * 0.5);
+      c.fillRect(col * step + 18, r * step + 18, 20, 20);
+    }
+  c.globalAlpha = 1;
+}
+
+function bgHours(c: Ctx, tt: number) {
+  // slow pixel clock rings & sweeping radial pulses from the center
+  const cx = W / 2, cy = 960;
+  c.fillStyle = ACC;
+  for (let ring = 0; ring < 5; ring++) {
+    const r = ((ring * 180 + tt * 75) % 900) + 90;
+    const fade = Math.sin((r / 990) * Math.PI);
+    const dots = 24 + ring * 6;
+    const rot = tt * (ring % 2 ? 0.22 : -0.18);
+    c.globalAlpha = fade * (0.06 + (ring % 3) * 0.035);
+    for (let k = 0; k < dots; k++) {
+      const a = (k / dots) * Math.PI * 2 + rot;
+      const x = Math.round((cx + Math.cos(a) * r) / 18) * 18;
+      const y = Math.round((cy + Math.sin(a) * r) / 18) * 18;
+      c.fillRect(x, y, 12, 12);
+    }
+  }
+  c.globalAlpha = 1;
+}
+
+function bgCrew(c: Ctx, tt: number) {
+  // horizontal pixel streams gliding in parallel lanes (agents working together)
+  c.fillStyle = ACC;
+  for (let i = 0; i < 36; i++) {
+    const lane = Math.floor(hash(i * 4.1) * 48) * 36 + 54;
+    const dir = i % 2 === 0 ? 1 : -1;
+    const speed = 140 + hash(i * 8.9) * 320;
+    const baseAlpha = 0.05 + hash(i * 12.3) * 0.15;
+    const raw = (hash(i * 3.1) * (W + 300) + tt * speed) % (W + 300);
+    const x = dir > 0 ? raw - 150 : W + 150 - raw;
+    for (let k = 0; k < 4; k++) {
+      c.globalAlpha = baseAlpha * (1 - k * 0.22);
+      c.fillRect(x - dir * k * 28, lane, 16, 10);
+    }
+  }
+  c.globalAlpha = 1;
+}
+
+function bgCraft(c: Ctx, tt: number) {
+  // faint scrolling pixel code-line blocks drifting upward
+  c.fillStyle = ACC;
+  for (let i = 0; i < 34; i++) {
+    const indent = (Math.floor(hash(i * 2.7) * 5) * 48) + 72;
+    const width = 80 + Math.floor(hash(i * 5.9) * 7) * 48;
+    const speed = 70 + hash(i * 9.7) * 110;
+    const y = H + 60 - ((hash(i * 6.3) * (H + 120) + tt * speed) % (H + 120));
+    c.globalAlpha = 0.04 + hash(i * 14.1) * 0.11;
+    c.fillRect(indent, Math.round(y / 12) * 12, width, 10);
+  }
+  c.globalAlpha = 1;
+}
+
+function bgHabits(c: Ctx, tt: number) {
+  // softly floating pixel sparkles / cross pulses
+  c.fillStyle = ACC;
+  for (let i = 0; i < 42; i++) {
+    const x = Math.floor(hash(i * 3.7) * 28) * 36 + 36;
+    const speed = 45 + hash(i * 7.1) * 95;
+    const y = H + 80 - ((hash(i * 5.3) * (H + 160) + tt * speed) % (H + 160));
+    const pulse = 0.45 + 0.55 * Math.sin(tt * 3 + i * 2.1);
+    c.globalAlpha = (0.05 + hash(i * 10.9) * 0.14) * pulse;
+    const ry = Math.round(y / 12) * 12;
+    if (i % 3 === 0) {
+      c.fillRect(x - 10, ry, 28, 8);
+      c.fillRect(x, ry - 10, 8, 28);
+    } else c.fillRect(x, ry, 14, 14);
+  }
+  c.globalAlpha = 1;
+}
+
+function bgArchetype(c: Ctx, tt: number) {
+  // ongoing ambient pixel embers rising gently behind the title
+  c.fillStyle = ACC;
+  for (let i = 0; i < 48; i++) {
+    const x = Math.floor(hash(i * 2.1) * 30) * 36 + 18;
+    const speed = 90 + hash(i * 6.7) * 210;
+    const y = H + 80 - ((hash(i * 4.9) * (H + 160) + tt * speed) % (H + 160));
+    const sway = Math.round(Math.sin(tt * 2 + i) * 18);
+    c.globalAlpha = 0.05 + hash(i * 11.3) * 0.16;
+    const sz = i % 4 === 0 ? 16 : 10;
+    c.fillRect(x + sway, Math.round(y / 12) * 12, sz, sz);
+  }
+  c.globalAlpha = 1;
+}
+
+function bgSummary(c: Ctx, tt: number) {
+  // calm ambient pixel constellation & slow diagonal sheen for the shareable card
+  c.fillStyle = ACC;
+  for (let i = 0; i < 44; i++) {
+    const x = Math.floor(hash(i * 1.9) * 30) * 36 + 18;
+    const speed = 30 + hash(i * 5.7) * 65;
+    const y = ((hash(i * 3.3) * H + tt * speed) % (H + 80)) - 40;
+    const tw = 0.4 + 0.6 * Math.sin(tt * 2.2 + i * 1.7);
+    c.globalAlpha = (0.04 + hash(i * 9.3) * 0.11) * tw;
+    c.fillRect(x, Math.round(y / 12) * 12, 12, 12);
+  }
+  c.globalAlpha = 1;
+}
+
 // ── scenes ─────────────────────────────────────────────────────────────────────────
 function scenes(s: Stats, o: VideoOptions): Scene[] {
   const t = s.totals;
   const list: Scene[] = [];
+  const heat = buildHeatmap(s);
 
   list.push({
     id: "intro",
     dur: 3,
     draw(c, tt) {
       // pixel noise that settles into the wordmark
+      bgIntro(c, tt);
       const settle = seg(tt, 0, 1.1);
       c.fillStyle = "#1f1f1f";
       for (let i = 0; i < 260; i++) {
@@ -419,15 +650,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     id: "tokens",
     dur: 4,
     draw(c, tt) {
-      // token rain in the background, denser the more you burned
-      const density = clamp(Math.log10(Math.max(10, t.tokens)) / 11, 0.2, 1);
-      c.fillStyle = shade(ACC, 0.22);
-      for (let i = 0; i < 70 * density; i++) {
-        const sx = Math.floor(hash(i * 1.7) * 30) * 36 + 18;
-        const speed = 200 + hash(i * 9.1) * 500;
-        const y = ((hash(i * 4.3) * H + tt * speed) % (H + 200)) - 100;
-        for (let k = 0; k < 4; k++) c.fillRect(sx, y - k * 36, 14, 14);
-      }
+      bgTokens(c, tt, t.tokens);
       label(c, "This year your agents processed", 690, seg(tt, 0, 0.5));
       const v = t.tokens * outExpo(seg(tt, 0.2, 2.0));
       bigNumber(c, compact(v), 1000, seg(tt, 0.2, 0.6));
@@ -458,23 +681,24 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   });
 
   if (o.showCost && t.cost >= 1) {
-    const models = s.models.filter((m) => m.cost > 0).slice(0, 3);
+    const models = s.models.filter((m) => m.cost > 0).slice(0, 3).map((m) => ({ ...m, mark: makerMark(m.id) }));
+    const maxCost = models[0]?.cost || 1;
     list.push({
       id: "cost",
       dur: 3.5,
       draw(c, tt) {
+        bgCost(c, tt);
         label(c, "At API list prices, that's", 690, seg(tt, 0, 0.5));
         bigNumber(c, money(t.cost * outExpo(seg(tt, 0.2, 1.8))), 1000, seg(tt, 0.2, 0.6));
         rise(c, "worth of tokens", X, 1110, seg(tt, 0.5, 1.0), { size: 68, weight: 500 });
-        const maxCost = models[0]?.cost || 1;
         models.forEach((m, i) => {
           const p = outCubic(seg(tt, 1.2 + i * 0.25, 2.0 + i * 0.25));
           if (p <= 0) return;
           const y = 1290 + i * 130;
-          const off = markBeside(c, makerMark(m.id), X, y, 44, p);
+          const off = markBeside(c, m.mark, X, y, 44, p);
           rise(c, m.name, X + off, y, p, { size: 44, weight: 500 });
           rise(c, money(m.cost), W - X, y, p, { kind: "pixel", size: 46, align: "right", color: DIM });
-          c.fillStyle = makerMark(m.id)?.color || (i === 0 ? ACC : "#5a5a5a");
+          c.fillStyle = m.mark?.color || (i === 0 ? ACC : "#5a5a5a");
           c.globalAlpha = i === 0 ? 1 : 0.75;
           c.fillRect(X, y + 26, Math.max(6, (m.cost / maxCost) * CW * p), 12);
           c.globalAlpha = 1;
@@ -487,16 +711,17 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     id: "days",
     dur: 4,
     draw(c, tt) {
+      bgDays(c, tt);
       label(c, "You showed up on", 690, seg(tt, 0, 0.5));
       bigNumber(c, String(Math.round(t.activeDays * outExpo(seg(tt, 0.2, 1.4)))), 1000, seg(tt, 0.2, 0.6));
       rise(c, t.activeDays === 1 ? "day" : "days", X, 1110, seg(tt, 0.5, 1.0), { size: 68, weight: 500 });
-      heatmap(c, s, X, 1240, 15, 2, inOut(seg(tt, 0.6, 2.0)), seg(tt, 2.2, 2.6));
+      drawHeatmap(c, heat.cells, X, 1240, 15, 2, inOut(seg(tt, 0.6, 2.0)), seg(tt, 2.2, 2.6));
       // month ticks
       c.save();
       c.globalAlpha = seg(tt, 1.2, 1.8);
       font(c, "sans", 24);
       c.fillStyle = "#5c5c5c";
-      for (let m = 0; m < 12; m += 3) c.fillText(MONTHS[m], X + Math.floor((new Date(s.year, m, 1).getTime() - new Date(s.year, 0, 1).getTime()) / 86400000 / 7) * 17, 1400);
+      for (let i = 0; i < 4; i++) c.fillText(MONTHS[i * 3], X + heat.monthCols[i] * 17, 1400);
       c.restore();
       if (s.streak.longest > 1) rise(c, `Longest streak · ${s.streak.longest} days in a row`, X, 1510, seg(tt, 2.3, 2.8), { size: 42 });
       if (s.busiestDay) rise(c, `Busiest day · ${shortDate(s.busiestDay.date)} (${int(s.busiestDay.prompts)} prompts)`, X, 1575, seg(tt, 2.5, 3.0), { size: 42, color: DIM });
@@ -508,6 +733,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       id: "hours",
       dur: 3.5,
       draw(c, tt) {
+        bgHours(c, tt);
         label(c, "Your peak hour", 690, seg(tt, 0, 0.5));
         bigNumber(c, hour12(s.peakHour), 1000, seg(tt, 0.2, 0.7));
         const max = Math.max(...s.hours, 1);
@@ -546,6 +772,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       id: "crew",
       dur: 4,
       draw(c, tt) {
+        bgCrew(c, tt);
         label(c, multi ? `Your crew · ${s.agents.length} agents` : `You and ${s.agents[0].name}`, 640, seg(tt, 0, 0.5));
         const max = Math.max(...rows.map((r) => r.value), 1);
         rows.forEach((r, i) => {
@@ -581,6 +808,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     id: "craft",
     dur: 4,
     draw(c, tt) {
+      bgCraft(c, tt);
       if (lines > 0) {
         label(c, "Your agents wrote", 690, seg(tt, 0, 0.5));
         bigNumber(c, int(lines * outExpo(seg(tt, 0.2, 1.8))), 1000, seg(tt, 0.2, 0.6));
@@ -623,6 +851,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       id: "habits",
       dur: 4.5,
       draw(c, tt) {
+        bgHabits(c, tt);
         label(c, "Your habits", 520, seg(tt, 0, 0.5));
         picked.forEach(([n, text], i) => {
           const p = seg(tt, 0.3 + i * 0.5, 0.8 + i * 0.5);
@@ -643,38 +872,97 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   }
 
   const a = s.archetype;
+  const unlocked = unlockedAchievements(s);
+  const unlockedCount = unlocked.size;
   list.push({
     id: "archetype",
-    dur: 3.5,
+    dur: 4,
     draw(c, tt) {
-      // burst of pixels from the icon
-      const burst = seg(tt, 0.15, 1.4);
+      bgArchetype(c, tt);
+      // burst of pixels from the main achievement icon
+      const burst = seg(tt, 0.15, 1.3);
       if (burst > 0 && burst < 1) {
         c.fillStyle = shade(ACC, 0.35);
-        for (let i = 0; i < 90; i++) {
+        for (let i = 0; i < 80; i++) {
           const ang = hash(i * 2.1) * Math.PI * 2;
-          const r = 150 + outCubic(burst) * (300 + hash(i * 5.3) * 600);
-          const x = W / 2 + Math.cos(ang) * r, y = 820 + Math.sin(ang) * r;
+          const r = 130 + outCubic(burst) * (240 + hash(i * 5.3) * 460);
+          const x = W / 2 + Math.cos(ang) * r, y = 550 + Math.sin(ang) * r;
           c.globalAlpha = 1 - burst;
-          c.fillRect(Math.round(x / 12) * 12, Math.round(y / 12) * 12, 18, 18);
+          c.fillRect(Math.round(x / 12) * 12, Math.round(y / 12) * 12, 16, 16);
         }
         c.globalAlpha = 1;
       }
-      rise(c, "Your vibe this year", W / 2, 560, seg(tt, 0, 0.5), { size: 48, color: DIM, align: "center" });
-      drawIcon(c, a.id, W / 2, 820, 32, seg(tt, 0.1, 0.9));
+      rise(c, "Your achievements", W / 2, 310, seg(tt, 0, 0.45), { size: 48, color: DIM, align: "center" });
+      drawIcon(c, a.id, W / 2, 550, 288, seg(tt, 0.1, 0.85));
       const title = a.title.toUpperCase();
-      const size = fit(c, title, "pixel", 132, CW + 40);
-      pixelText(c, title, W / 2, 1180, size, seg(tt, 0.6, 1.5), { align: "center", seed: 21, color: ACC });
-      font(c, "sans", 44);
+      const size = fit(c, title, "pixel", 112, CW + 20);
+      pixelText(c, title, W / 2, 820, size, seg(tt, 0.5, 1.25), { align: "center", seed: 21, color: ACC });
+      font(c, "sans", 38);
       const l = wrap(c, a.line, CW - 40);
-      l.forEach((ln, i) => rise(c, ln, W / 2, 1300 + i * 62, seg(tt, 1.3 + i * 0.1, 1.9 + i * 0.1), { size: 44, color: DIM, align: "center" }));
+      l.forEach((ln, i) => rise(c, ln, W / 2, 905 + i * 54, seg(tt, 0.95 + i * 0.1, 1.45 + i * 0.1), { size: 38, color: DIM, align: "center" }));
+
+      // all 12 achievements: unlocked ones shine in their color, locked ones stay in shadow
+      const gridY = 1130;
+      rise(c, `${unlockedCount} / ${ACHIEVEMENTS.length} unlocked`, W / 2, gridY - 40, seg(tt, 1.05, 1.5), { kind: "pixel", size: 30, color: "#6a6a6a", align: "center" });
+      const cols = 4, gapX = 16, gapY = 16;
+      const cellW = (CW - gapX * (cols - 1)) / cols;
+      const cellH = 186;
+      for (let idx = 0; idx < ACHIEVEMENTS.length; idx++) {
+        const [id, shortName] = ACHIEVEMENTS[idx];
+        const p = outCubic(seg(tt, 1.15 + idx * 0.06, 1.55 + idx * 0.06));
+        if (p <= 0) continue;
+        const col = idx % cols, row = Math.floor(idx / cols);
+        const cx = X + col * (cellW + gapX);
+        const cy = gridY + row * (cellH + gapY) + (1 - p) * 20;
+        const isMain = id === a.id;
+        const isOpen = unlocked.has(id);
+        const ic = archetypeAccent(id);
+        c.save();
+        c.globalAlpha = p;
+        // card surface
+        c.fillStyle = isMain ? shade(ic, 0.16) : isOpen ? "#0d0d0d" : "#070707";
+        c.fillRect(cx, cy, cellW, cellH);
+        c.strokeStyle = isMain ? ic : isOpen ? "#333333" : "#181818";
+        c.lineWidth = isMain ? 3 : 1.5;
+        c.strokeRect(cx + 1, cy + 1, cellW - 2, cellH - 2);
+        // icon: full color if unlocked, dark silhouette if locked
+        drawIcon(c, id, cx + cellW / 2, cy + 74, 80, 1, ic, !isOpen);
+        // short title
+        font(c, "pixel", 22);
+        c.fillStyle = isMain ? ic : isOpen ? "#d4d4d4" : "#3a3a3a";
+        c.textAlign = "center";
+        c.textBaseline = "alphabetic";
+        c.fillText(shortName, cx + cellW / 2, cy + cellH - 22);
+        c.restore();
+      }
     },
   });
 
+  const topName = multi ? s.agents[0]?.name : s.models[0]?.name;
+  const topMark = multi ? (s.agents[0] ? agentMark(s.agents[0].id, s.agents[0].name) : null) : s.models[0] ? makerMark(s.models[0].id) : null;
+  const summaryCells: [string, string][] = [
+    ["Tokens", compact(t.tokens)],
+    [o.showCost && t.cost >= 1 ? "API value" : "Sessions", o.showCost && t.cost >= 1 ? money(t.cost) : int(t.sessions)],
+    ["Prompts", compact(t.prompts)],
+    ["Active days", String(t.activeDays)],
+    ["Peak hour", hour12(s.peakHour)],
+    [multi ? "Top agent" : "Top model", topName || "—"],
+  ];
+  const world = s.global && !s.global.early && typeof s.global.tokens === "number" ? (1 - s.global.tokens) * 100 : -1;
+  const extraLine = [
+    world >= 0 ? `top ${world < 1 ? Math.max(0.1, Math.round(world * 10) / 10) : Math.round(world)}% worldwide` : "",
+    s.global?.country && typeof s.global.countryTokens === "number" ? `top ${Math.max(1, Math.round((1 - s.global.countryTokens) * 100))}% in ${s.global.country}` : "",
+    s.streak.longest > 1 ? `${s.streak.longest}-day streak` : "",
+    lines > 0 ? `${compact(lines)} lines` : "",
+    s.longestSession ? `longest run ${dur(s.longestSession.ms)}` : "",
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
   list.push({
     id: "summary",
     dur: 5,
     draw(c, tt) {
+      bgSummary(c, tt);
       pixelText(c, "vibed", X - 4, 250, 96, seg(tt, 0, 0.5), { seed: 1 });
       rise(c, String(s.year), W - X, 250, seg(tt, 0.1, 0.5), { kind: "pixel", size: 96, align: "right", color: DIM });
       c.fillStyle = FAINT;
@@ -682,17 +970,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       const title = a.title;
       const ts = fit(c, title, "pixel", 84, CW);
       pixelText(c, title, X - 2, 420, ts, seg(tt, 0.3, 0.9), { seed: 4, color: ACC });
-      const top = multi ? s.agents[0]?.name : s.models[0]?.name;
-      const topMark = multi ? (s.agents[0] ? agentMark(s.agents[0].id, s.agents[0].name) : null) : s.models[0] ? makerMark(s.models[0].id) : null;
-      const cells: [string, string][] = [
-        ["Tokens", compact(t.tokens)],
-        [o.showCost && t.cost >= 1 ? "API value" : "Sessions", o.showCost && t.cost >= 1 ? money(t.cost) : int(t.sessions)],
-        ["Prompts", compact(t.prompts)],
-        ["Active days", String(t.activeDays)],
-        ["Peak hour", hour12(s.peakHour)],
-        [multi ? "Top agent" : "Top model", top || "—"],
-      ];
-      cells.forEach(([k, v], i) => {
+      summaryCells.forEach(([k, v], i) => {
         const col = i % 2, row = Math.floor(i / 2);
         const x = X + col * (CW / 2 + 10);
         const y = 560 + row * 230;
@@ -703,13 +981,8 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         const off = markBeside(c, logo, x, y + 120, size, p);
         pixelText(c, v, x - 3 + off, y + 120, size, p * 1.4, { seed: i + 30 });
       });
-      heatmap(c, s, X, 1290, 15, 2, inOut(seg(tt, 1.2, 2.2)));
-      const extra = [
-        s.streak.longest > 1 ? `${s.streak.longest}-day streak` : "",
-        lines > 0 ? `${compact(lines)} lines` : "",
-        s.longestSession ? `longest run ${dur(s.longestSession.ms)}` : "",
-      ].filter(Boolean);
-      rise(c, extra.join("  ·  "), X, 1490, seg(tt, 1.6, 2.1), { size: 36, color: DIM });
+      drawHeatmap(c, heat.cells, X, 1290, 15, 2, inOut(seg(tt, 1.2, 2.2)));
+      rise(c, extraLine, X, 1490, seg(tt, 1.6, 2.1), { size: 36, color: DIM });
       c.fillStyle = FAINT;
       c.fillRect(X, 1640, CW * outCubic(seg(tt, 1.8, 2.3)), 2);
       if (o.handle) rise(c, o.handle.startsWith("@") ? o.handle : "@" + o.handle, X, 1740, seg(tt, 2.0, 2.5), { kind: "pixel", size: 50 });
@@ -734,22 +1007,19 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
   const cues = placed.map((p) => p.start);
   const cellCols = 18, cellRows = 32, cw = W / cellCols, ch = H / cellRows;
   const order = new Float32Array(cellCols * cellRows);
-  const accentOf = (idx: number) => {
-    const id = placed[idx].scene.id;
-    if (id === "archetype" || id === "summary") return archetypeAccent(s.archetype.id);
-    const own = archetypeAccent(s.archetype.id);
-    const pool = ACCENTS.filter((c) => c !== own);
-    return pool[idx % pool.length];
-  };
+  let orderFor = -1;
+  const own = archetypeAccent(s.archetype.id);
+  const pool = ACCENTS.filter((c) => c !== own);
+  const sceneAccents = placed.map((p, idx) => (p.scene.id === "archetype" || p.scene.id === "summary" ? own : pool[idx % pool.length]));
   const draws = (c: Ctx, idx: number, t: number) => {
     const p = placed[idx];
-    ACC = accentOf(idx);
+    ACC = sceneAccents[idx];
     p.scene.draw(c, Math.max(0, Math.min(p.scene.dur, t - p.start)));
   };
   return {
     duration,
     cues,
-    scenes: placed.map((p, i) => ({ id: p.scene.id, start: p.start, end: p.end, accent: accentOf(i) })),
+    scenes: placed.map((p, i) => ({ id: p.scene.id, start: p.start, end: p.end, accent: sceneAccents[i] })),
     draw(c, t) {
       t = clamp(t, 0, duration - 1e-6);
       background(c);
@@ -763,13 +1033,16 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
       else if (prev && t < placed[i].start + WIPE) (boundary = placed[i].start), (from = i - 1), (to = i);
       if (boundary >= 0) {
         const f = (t - (boundary - WIPE)) / (2 * WIPE);
-        const kind = to % 3;
-        for (let r = 0; r < cellRows; r++)
-          for (let k = 0; k < cellCols; k++) {
-            const n = hash(r * 19 + k * 7 + to) * 0.25;
-            order[r * cellCols + k] =
-              kind === 0 ? ((k / cellCols) * 0.4 + (r / cellRows) * 0.6) * 0.75 + n : kind === 1 ? (r / cellRows) * 0.75 + n : hash(r * 13 + k) * 0.75 + n * 0.3;
-          }
+        if (orderFor !== to) {
+          orderFor = to;
+          const kind = to % 3;
+          for (let r = 0; r < cellRows; r++)
+            for (let k = 0; k < cellCols; k++) {
+              const n = hash(r * 19 + k * 7 + to) * 0.25;
+              order[r * cellCols + k] =
+                kind === 0 ? ((k / cellCols) * 0.4 + (r / cellRows) * 0.6) * 0.75 + n : kind === 1 ? (r / cellRows) * 0.75 + n : hash(r * 13 + k) * 0.75 + n * 0.3;
+            }
+        }
         draws(c, from, t);
         c.save();
         c.beginPath();
@@ -778,7 +1051,7 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
         background(c);
         draws(c, to, t);
         c.restore();
-        c.fillStyle = accentOf(to);
+        c.fillStyle = sceneAccents[to];
         for (let q = 0; q < order.length; q++) {
           const d = f - order[q];
           if (d > 0 && d < 0.09) c.fillRect((q % cellCols) * cw + 2, Math.floor(q / cellCols) * ch + 2, cw - 4, ch - 4);
@@ -819,16 +1092,22 @@ export async function loadAssets(s: Stats, base = "") {
 }
 
 export async function loadFonts(base = "") {
-  const faces = [
-    new FontFace("Geist Pixel", `url(${base}fonts/GeistPixel-Square.woff2)`, { weight: "400 700" }),
-    new FontFace("Geist", `url(${base}fonts/Geist-Variable.woff2)`, { weight: "100 900" }),
-  ];
-  await Promise.all(
-    faces.map(async (f) => {
-      try {
-        document.fonts.add(await f.load());
-      } catch {}
-    }),
-  );
+  // The pages declare both faces in CSS and preload them: wait for those instead of fetching them again.
+  const declared = await Promise.all([document.fonts.load('400 100px "Geist Pixel"'), document.fonts.load('500 100px "Geist"')])
+    .then((r) => r.every((faces) => faces.length > 0))
+    .catch(() => false);
+  if (!declared) {
+    const faces = [
+      new FontFace("Geist Pixel", `url(${base}fonts/GeistPixel-Square.woff2)`),
+      new FontFace("Geist", `url(${base}fonts/Geist-Variable.woff2)`, { weight: "400 560" }),
+    ];
+    await Promise.all(
+      faces.map(async (f) => {
+        try {
+          document.fonts.add(await f.load());
+        } catch {}
+      }),
+    );
+  }
   glyphCache.clear();
 }

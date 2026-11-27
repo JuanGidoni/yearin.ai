@@ -267,12 +267,13 @@ const safeJSON = (s: string) => {
 };
 
 // ─── Goose (sessions.db) ─────────────────────────────────────────────────────────────
+const gooseDirs = () => [home(".local", "share", "goose", "sessions"), home("Library", "Application Support", "goose", "sessions"), home(".local", "share", "Block", "goose", "sessions"), process.env.APPDATA ? join(process.env.APPDATA, "Block", "goose", "data", "sessions") : ""].filter(Boolean);
 export const goose: Provider = {
   id: "goose",
   name: "Goose",
+  detect: () => gooseDirs().some((d) => exists(join(d, "sessions.db"))),
   async direct(c) {
-    for (const dir of [home(".local", "share", "goose", "sessions"), home("Library", "Application Support", "goose", "sessions"), home(".local", "share", "Block", "goose", "sessions"), process.env.APPDATA ? join(process.env.APPDATA, "Block", "goose", "data", "sessions") : ""]) {
-      if (!dir) continue;
+    for (const dir of gooseDirs()) {
       const db = await openSQLite(join(dir, "sessions.db"), "Goose");
       if (!db) continue;
       try {
@@ -362,6 +363,7 @@ const cursorDir = () =>
 export const cursor: Provider = {
   id: "cursor",
   name: "Cursor",
+  detect: () => exists(join(cursorDir(), "state.vscdb")) || exists(join(home(".cursor"), "ai-tracking", "ai-code-tracking.db")),
   async direct(c) {
     const db = await openSQLite(join(cursorDir(), "state.vscdb"), "Cursor");
     if (db) {

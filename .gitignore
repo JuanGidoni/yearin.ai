@@ -1,5 +1,40 @@
+# dependencies
 node_modules
+
+# build output (bun run build / build:site)
 dist
 site/dist
+*.tgz
+
+# secrets and local config
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.claude/settings.local.json
+
+# Cloudflare: local D1, KV and build state from `wrangler dev`
+.wrangler
+
+# personal data: stats exported with --out and the videos you download
+stats.json
+vibed-*.json
 *.mp4
+*.webm
+
+# caches and logs
+.cache
+*.log
+npm-debug.log*
+bun-debug.log*
+__pycache__
+*.pyc
+coverage
+
+# editors and OS
 .DS_Store
+Thumbs.db
+.vscode
+.idea
+*.swp

@@ -1,8 +1,10 @@
-// Landing page: copy button right away, the live demo video once the page is idle and visible.
+// Landing page: copy button right away; hero tiles after first paint; below-the-fold sections load as you approach them.
 const copy = document.getElementById("copy") as HTMLButtonElement;
 const cmd = document.getElementById("cmd")!;
-// the celebration is loaded ahead of time so the first click is instant
-const fx = import("./celebrate.ts");
+let fx: Promise<typeof import("./celebrate.ts")> | null = null;
+const warmFx = () => (fx ??= import("./celebrate.ts"));
+copy.addEventListener("pointerenter", warmFx, { once: true, passive: true });
+copy.addEventListener("focus", warmFx, { once: true });
 let reset = 0;
 copy.addEventListener("click", async () => {
   let ok = true;
@@ -20,7 +22,7 @@ copy.addEventListener("click", async () => {
   void copy.offsetWidth; // restart the pop animation
   copy.classList.add("done");
   cmd.classList.add("done");
-  (await fx).celebrate(copy, ok ? "Copied!" : "⌘C");
+  (await warmFx()).celebrate(copy, ok ? "Copied!" : "⌘C");
   reset = window.setTimeout(() => {
     copy.classList.remove("done");
     cmd.classList.remove("done");
@@ -29,7 +31,7 @@ copy.addEventListener("click", async () => {
 });
 
 const canvas = document.getElementById("demo") as HTMLCanvasElement;
-const NAMES: Record<string, string> = { intro: "Intro", tokens: "Tokens", cost: "API value", days: "Days on", hours: "Peak hour", crew: "Your crew", craft: "Code", habits: "Habits", archetype: "Your title", summary: "Your card" };
+const NAMES: Record<string, string> = { intro: "Intro", tokens: "Tokens", cost: "API value", days: "Days on", hours: "Peak hour", crew: "Your crew", craft: "Code", habits: "Habits", archetype: "Your achievements", summary: "Your card" };
 const start = async () => {
   const [{ Player }, { loadAssets }, { demoStats }] = await Promise.all([import("../src/video/player.ts"), import("../src/video/render.ts"), import("./demo.ts")]);
   const stats = demoStats();
@@ -54,16 +56,23 @@ const start = async () => {
   let items: HTMLElement[] = [];
   const renderChapters = () => {
     list.innerHTML = player.tl.scenes
-      .map((sc, i) => `<li data-i="${i}" style="--c:${sc.accent}"><b>${String(i + 1).padStart(2, "0")}</b><span>${NAMES[sc.id] || sc.id}</span><small>${fmt(sc.start)}</small><i></i></li>`)
+      .map((sc, i) => `<li data-i="${i}" style="--c:${sc.accent}" role="button" tabindex="0"><b>${String(i + 1).padStart(2, "0")}</b><span>${NAMES[sc.id] || sc.id}</span><small>${fmt(sc.start)}</small><i></i></li>`)
       .join("");
     items = [...list.querySelectorAll<HTMLElement>("li")];
   };
   renderChapters();
-  list.addEventListener("click", (e) => {
-    const li = (e.target as Element).closest<HTMLElement>("li[data-i]");
+  const jumpTo = (li: HTMLElement | null) => {
     if (!li) return;
     player.seek(player.tl.scenes[Number(li.dataset.i)].start + 0.05);
     if (!player.playing) player.play();
+  };
+  list.addEventListener("click", (e) => jumpTo((e.target as Element).closest<HTMLElement>("li[data-i]")));
+  list.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const li = (e.target as Element).closest<HTMLElement>("li[data-i]");
+    if (!li) return;
+    e.preventDefault();
+    jumpTo(li);
   });
   let current = -1;
   player.onTick = (t) => {
@@ -80,7 +89,7 @@ const start = async () => {
       watch.style.setProperty("--glow", scenes[i].accent);
     }
     const sc = scenes[i];
-    items[i]?.style.setProperty("--p", `${Math.min(100, ((t - sc.start) / (sc.end - sc.start)) * 100).toFixed(1)}%`);
+    items[i]?.style.setProperty("--p", Math.min(1, (t - sc.start) / (sc.end - sc.start)).toFixed(3));
   };
   player.draw();
 
@@ -109,31 +118,33 @@ const start = async () => {
   // play only while visible
   new IntersectionObserver(([e]) => (e.isIntersecting ? player.play() : player.pause()), { threshold: 0.4 }).observe(canvas);
 };
-// tile motion, level icons and the logos in the agent list come after first paint
-const decorate = async () => {
-  const [{ startTiles }, { agentMark, markHTML }, { ICONS }, { archetypeAccent }] = await Promise.all([
-    import("./tiles.ts"),
-    import("../src/shared/logos.ts"),
-    import("../src/video/icons.ts"),
-    import("../src/video/render.ts"),
-  ]);
-  // each level gets its pixel icon in its color, as crisp SVG
-  for (const li of document.querySelectorAll<HTMLElement>(".lv li[data-level]")) {
-    const id = li.dataset.level!;
-    const rows = ICONS[id] || ICONS.vibe;
-    const color = archetypeAccent(id);
-    const rects = rows.flatMap((r, y) => [...r].map((ch, x) => (ch === "1" ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ""))).join("");
-    li.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${rows[0].length} ${rows.length}" fill="${color}" aria-hidden="true">${rects}</svg>`);
-    li.querySelector("b")!.style.color = color;
-  }
+// hydrate below-the-fold sections as the user approaches them so initial load only pays for the hero
+const whenNear = (el: Element | null, fn: () => void) => {
+  if (!el) return;
+  let ran = false;
+  const go = () => {
+    if (ran) return;
+    ran = true;
+    io.disconnect();
+    fn();
+  };
+  const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && go(), { rootMargin: "420px 0px" });
+  io.observe(el);
+};
+const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 120));
+idle(() => {
+  import("./tiles.ts").then(({ startTiles }) => startTiles());
+});
+whenNear(document.getElementById("watch"), () => {
+  start();
+});
+whenNear(document.querySelector(".band"), async () => {
+  const { agentMark, markHTML } = await import("../src/shared/logos.ts");
   for (const li of document.querySelectorAll<HTMLElement>(".agents li[data-agent]")) {
     const slot = li.querySelector(".logo");
     if (slot) slot.outerHTML = markHTML(agentMark(li.dataset.agent!, li.textContent!.trim()), 22);
   }
-  startTiles();
-};
-const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 200));
-idle(() => {
-  start();
-  decorate();
+});
+whenNear(document.getElementById("levels"), () => {
+  import("./levels.ts").then(({ startLevels }) => startLevels());
 });

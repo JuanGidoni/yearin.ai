@@ -4,7 +4,7 @@ import { Player } from "../video/player.ts";
 import { loadAssets, archetypeAccent, W, H, type VideoOptions } from "../video/render.ts";
 import { TRACKS, type TrackId } from "../video/music.ts";
 import { agentMark, makerMark, markHTML } from "../shared/logos.ts";
-import { ICONS } from "../video/icons.ts";
+import { iconPixels } from "../video/icons.ts";
 
 declare global {
   interface Window {
@@ -71,7 +71,7 @@ function playerHTML(s: Stats) {
         <button class="btn ghost" id="image" title="Save the summary card as a PNG">Image</button>
         <button class="btn ghost" id="share" hidden>Share</button>
       </div>
-      <p class="note">1080×1920 MP4 with sound, rendered by your browser. Nothing leaves this computer.</p>
+      <p class="note" id="dlNote">1080×1920 MP4 with sound, rendered by your browser. Nothing leaves this computer.</p>
     </div>
   </section>`;
 }
@@ -92,7 +92,8 @@ function statsHTML(s: Stats) {
   const multi = s.agents.length > 1;
   const out: string[] = [];
   out.push(`<section class="hero"><h1>Your ${s.year},<br><span class="acc">vibed.</span></h1>
-    <div class="persona"><canvas id="persona" width="11" height="11" aria-hidden="true"></canvas><div><b>${esc(s.archetype.title)}</b><p>${esc(s.archetype.line)}</p></div></div>
+    <div class="persona"><canvas id="persona" width="16" height="16" aria-hidden="true"></canvas><div><b>${esc(s.archetype.title)}</b><p>${esc(s.archetype.line)}</p></div></div>
+    ${worldwide(s)}
     <div class="kpis">
       ${kpi("Tokens", compact(t.tokens), `${pct(t.cacheRead / Math.max(1, t.tokens))} from cache`)}
       ${kpi("API value", t.cost >= 0.01 ? money(t.cost) : "—", "at list prices")}
@@ -170,6 +171,39 @@ function statsHTML(s: Stats) {
   return out.join("");
 }
 
+/** "Top 3%" from the fraction of people below you. */
+export const topPct = (p: number) => {
+  const v = (1 - p) * 100;
+  return "Top " + (v < 1 ? Math.max(0.1, Math.round(v * 10) / 10) : Math.max(1, Math.round(v))) + "%";
+};
+
+function worldwide(s: Stats) {
+  const g = s.global;
+  if (!g) return "";
+  if (g.early || g.tokens === undefined)
+    return `<div class="world"><span class="world-title px">Worldwide</span><span class="world-sub">You're one of the first ${int(g.total)} people to share. Rankings open once more join.</span></div>`;
+  const items = ([
+    ["tokens", g.tokens],
+    ["API value", g.cost],
+    ["prompts", g.prompts],
+    ["active days", g.activeDays],
+    ["streak", g.streak],
+    ["lines", g.lines],
+  ] as [string, number | undefined][]).filter((x): x is [string, number] => typeof x[1] === "number");
+  const place = g.country ? (() => {
+    try {
+      return new Intl.DisplayNames(["en"], { type: "region" }).of(g.country) || g.country;
+    } catch {
+      return g.country;
+    }
+  })() : "";
+  const local = place && typeof g.countryTokens === "number" ? `<span class="chip"><b class="px">${topPct(g.countryTokens)}</b> tokens in ${esc(place)}</span>` : "";
+  return `<div class="world"><span class="world-title px">Worldwide</span><span class="world-sub">vs ${int(g.total)} people who shared${place && typeof g.countryTokens === "number" ? ` · ${int(g.countryTotal || 0)} in ${esc(place)}` : ""}</span><div class="chips">${local}${items
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<span class="chip"><b class="px">${topPct(v)}</b> ${k}</span>`)
+    .join("")}</div></div>`;
+}
+
 function heatSVG(s: Stats) {
   const year = s.year;
   const first = new Date(year, 0, 1);
@@ -212,46 +246,68 @@ function barsSVG(values: number[], peak: number, tip: (i: number, v: number) => 
 
 function drawPersona(s: Stats) {
   const cv = $<HTMLCanvasElement>("#persona");
-  const rows = ICONS[s.archetype.id] || ICONS.vibe;
-  cv.width = rows[0].length;
-  cv.height = rows.length;
+  const { w, h, px } = iconPixels(s.archetype.id, ACCENT);
+  cv.width = w;
+  cv.height = h;
   const ctx = cv.getContext("2d")!;
-  ctx.fillStyle = ACCENT;
-  rows.forEach((r, y) => [...r].forEach((ch, x) => ch === "1" && ctx.fillRect(x, y, 1, 1)));
+  for (const d of px) {
+    ctx.fillStyle = d.color;
+    ctx.fillRect(d.x, d.y, 1, 1);
+  }
 }
 
 function tooltips() {
   const tip = $("#tip");
+  let shown = false;
   document.addEventListener("pointermove", (e) => {
     const el = (e.target as Element).closest?.("[data-tip]");
-    if (!el) return tip.classList.remove("on");
-    tip.textContent = el.getAttribute("data-tip");
+    if (!el) {
+      if (shown) {
+        shown = false;
+        tip.classList.remove("on");
+      }
+      return;
+    }
+    const text = el.getAttribute("data-tip");
+    if (tip.textContent !== text) tip.textContent = text;
     tip.style.left = e.clientX + "px";
     tip.style.top = e.clientY + "px";
-    tip.classList.add("on");
-  });
+    if (!shown) {
+      shown = true;
+      tip.classList.add("on");
+    }
+  }, { passive: true });
 }
 
 function setupPlayer(s: Stats, opts: VideoOptions) {
   const canvas = $<HTMLCanvasElement>("#video");
   const screen = $("#screen");
+  const fill = $("#fill");
+  const timeEl = $("#time");
+  const toggleBtn = $("#toggle");
+  const muteBtn = $("#mute");
   const player = new Player(canvas, s, opts);
   (window as any).__vibed = player;
   const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  let lastTime = "";
   player.onTick = (t, d) => {
-    $("#fill").style.width = (t / d) * 100 + "%";
-    $("#time").textContent = `${fmt(t)} / ${fmt(d)}`;
+    fill.style.width = ((t / d) * 100).toFixed(2) + "%";
+    const txt = `${fmt(t)} / ${fmt(d)}`;
+    if (txt !== lastTime) {
+      lastTime = txt;
+      timeEl.textContent = txt;
+    }
   };
   player.onState = (p) => {
     screen.classList.toggle("playing", p);
-    $("#toggle").innerHTML = p ? ICON_PAUSE : ICON_PLAY;
+    toggleBtn.innerHTML = p ? ICON_PAUSE : ICON_PLAY;
   };
   player.draw();
   screen.addEventListener("click", () => player.toggle());
-  $("#toggle").addEventListener("click", () => player.toggle());
-  $("#mute").addEventListener("click", () => {
+  toggleBtn.addEventListener("click", () => player.toggle());
+  muteBtn.addEventListener("click", () => {
     player.setMuted(!player.muted);
-    $("#mute").innerHTML = player.muted ? ICON_MUTED : ICON_SOUND;
+    muteBtn.innerHTML = player.muted ? ICON_MUTED : ICON_SOUND;
   });
   const scrub = $("#scrub");
   const seekTo = (e: PointerEvent) => {
@@ -311,8 +367,11 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b);
     a.download = `vibed-${s.year}.${ext}`;
+    a.style.display = "none";
+    document.body.append(a); // Firefox only downloads from a link that is in the page
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   };
   const dl = $<HTMLButtonElement>("#download");
   const share = $<HTMLButtonElement>("#share");
@@ -324,11 +383,20 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
     const t0 = performance.now();
     try {
       const { exportMP4 } = await import("../video/export.ts");
-      blob = await exportMP4(player.tl, await player.music, (p) => {
+      const music = await player.music;
+      const made = await exportMP4(player.tl, music, (p) => {
         bar.style.width = p * 100 + "%";
         label.textContent = `Rendering ${Math.round(p * 100)}%`;
       });
+      blob = made.blob;
       label.textContent = `Download again · ${(blob.size / 1e6).toFixed(1)} MB`;
+      // say so when this browser could only make a file that some apps won't play
+      const gaps = [
+        made.video !== "avc" && `the video is ${made.video.toUpperCase()}, not H.264`,
+        music && !made.audio && "it has no sound",
+        made.audio === "opus" && "the sound is Opus, not AAC",
+      ].filter(Boolean);
+      if (gaps.length) $("#dlNote").textContent = `This browser can't do better: ${gaps.join(" and ")}. For a file every app plays, export it from Chrome or Edge.`;
       save(blob, "mp4");
       console.info(`vibed: exported in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
       if (navigator.canShare?.({ files: [file(blob, "mp4")] })) share.hidden = false;

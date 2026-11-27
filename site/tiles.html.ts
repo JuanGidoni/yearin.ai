@@ -14,6 +14,8 @@ export const TILES: [string, string, number, number, number, number, string][] =
 ];
 
 const EXTRUDE = 7;
+// the planets double as an easter egg (bugs.ts): each one launches its agent
+const NAMES: Record<string, string> = { claudecode: "Claude Code", opencode: "OpenCode", gemini: "Gemini CLI", codex: "Codex", cursor: "Cursor", githubcopilot: "Copilot" };
 
 export function tilesHTML() {
   // one <symbol> per logo; the extrusion copies are just <use> references
@@ -26,6 +28,6 @@ export function tilesHTML() {
   const use = (key: string) => `<svg><use href="#lg-${key}"/></svg>`;
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${symbols}</defs></svg><div class="tiles" aria-hidden="true">${TILES.map(([key, tint, x, y, size, depth, kind]) => {
     const glyphs = Array.from({ length: EXTRUDE }, (_, i) => `<span class="glyph" style="--k:${i + 1}">${use(key)}</span>`).join("");
-    return `<div class="tile" data-depth="${depth}" data-planet="${kind}" style="--x:${x}%;--y:${y}%;--s:${size}px${tint ? `;color:${tint}` : ""}"><canvas class="planet"></canvas><div class="logo-3d">${glyphs}<span class="glyph top">${use(key)}</span></div></div>`;
+    return `<div class="tile" data-agent="${key}" data-name="${NAMES[key] || key}" data-depth="${depth}" data-planet="${kind}" style="--x:${x}%;--y:${y}%;--s:${size}px${tint ? `;color:${tint}` : ""}"><canvas class="planet"></canvas><div class="logo-3d">${glyphs}<span class="glyph top">${use(key)}</span></div></div>`;
   }).join("")}</div>`;
 }

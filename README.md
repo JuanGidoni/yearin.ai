@@ -8,7 +8,9 @@ npx vibed
 
 One command reads the history your coding agents already keep on disk, prints a summary in the terminal and opens a local page with your stats and a 9:16 video that you can download as MP4 or save as an image. Pick the soundtrack (8-bit, Neon or none), add your handle and choose whether the API value and your top project show up.
 
-Everything runs on your machine: no network calls, no account. The page is served on `localhost` and your browser encodes the video with WebCodecs. Requires Node 18+ (Node 22.5+ to also read agents that store their history in SQLite: OpenCode, Kilo, Goose, Cursor).
+Your history is read on your machine and never uploaded. The page is served on `localhost` and your browser encodes the video with WebCodecs.
+
+At the start, vibed asks two things: which of the detected agents to include, and whether to compare your year with everyone. Only if you say yes, anonymous numbers go to the vibed API and you get your worldwide rank (in the terminal, the page and the video). `--no-share` never sends anything; non-interactive runs (`--json`, CI) don't share unless you pass `--share`. Requires Node 18+ (Node 22.5+ to also read agents that store their history in SQLite: OpenCode, Kilo, Goose, Cursor).
 
 ## Options
 
@@ -43,6 +45,18 @@ Everything runs on your machine: no network calls, no account. The page is serve
 SQLite stores need Node 22.5+ (`node:sqlite`); on older Node those agents are skipped.
 
 **Claude Code deletes transcripts after 30 days** by default. vibed fills the older months from `history.jsonl` (every prompt) and `stats-cache.json` (what `/stats` computed). To keep everything for next year's recap, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
+
+## Anonymous sharing
+
+What is sent (built in [`src/cli/share.ts`](src/cli/share.ts), shown in full by pressing `d` at the question):
+
+- totals rounded to 3 significant digits (tokens, cost, prompts, sessions, lines, active hours), active days, longest streak, peak hour, average session, your title, the vibed version;
+- agents and models with their token counts, top tools and languages as percentages, your hour/weekday/month mix as percentages, habits per 100 prompts;
+- two one-way hashes: a random install id that only exists in `~/.config/vibed/prefs.json`, and your first active days of the year that are over 45 days old. They let a re-run update your entry (even after deleting your config) instead of adding a new one, without saying who you are.
+
+Never sent: prompts, code, commands, slash commands, names of files, folders or projects, machine or account identifiers. The same payload is not re-sent within 12 hours.
+
+On the server ([`worker/`](worker/), Cloudflare Workers + D1): both hashes are hashed again with a secret before storage, no IP, country, user agent or exact time is stored (only the day), request logs are off, the IP only keys an in-memory rate limit. No endpoint returns rows: you get your percentiles (rounded, and only once 30 people have shared) and the global endpoint returns aggregates. Every field is validated and clamped, every query is parameterized.
 
 ## What it measures
 
@@ -82,6 +96,6 @@ npm login
 npm publish            # prepublishOnly builds and runs the tests
 ```
 
-The landing page is static: `SITE_URL=https://your.domain bun run build:site` writes `site/dist/` (absolute social-card URLs, `robots.txt`, `sitemap.xml`). `bunx wrangler deploy` publishes it on Cloudflare with `wrangler.jsonc`; any static host works. `python3 scripts/og.py` regenerates the social card.
+The landing page and the comparison API are one Cloudflare Worker (`worker/`, `wrangler.jsonc`), live at https://vibed.midudev.workers.dev. `bun run deploy` builds the site and deploys it. With a custom domain, set `SITE_URL` (site) and `VIBED_API_URL` (the URL the CLI shares to, baked in at build time) to it. `python3 scripts/og.py` regenerates the social card.
 
 Fonts: Geist Sans and Geist Pixel by Vercel, SIL Open Font License (`src/web/fonts/OFL.txt`). Brand marks: LobeHub Icons (MIT); logos belong to their owners.

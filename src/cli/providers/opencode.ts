@@ -104,6 +104,7 @@ const safe = (s: unknown) => {
 const make = (id: string, name: string, dir: string, db: string): Provider => ({
   id,
   name,
+  detect: () => dataDirs(dir).some((d) => exists(join(d, db)) || exists(join(d, "storage", "message"))),
   async direct(c) {
     for (const d of dataDirs(dir)) {
       const ok = await fromDb(id, name, join(d, db), c);

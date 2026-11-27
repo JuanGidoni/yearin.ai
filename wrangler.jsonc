@@ -1,7 +1,19 @@
-// Static deploy of the landing page on Cloudflare (Workers static assets):
+// Landing page + anonymous comparison API on Cloudflare (Workers static assets + D1).
+// First time:
+//   bunx wrangler d1 create vibed                         → paste the database_id below
+//   bunx wrangler d1 execute vibed --remote --file worker/schema.sql
+//   openssl rand -hex 32 | bunx wrangler secret put SALT  → the pepper for anonymous ids (keep it secret)
+// Every deploy:
 //   SITE_URL=https://your.domain bun run build:site && bunx wrangler deploy
 {
   "name": "vibed",
+  "account_id": "599228840df452ef6b4df93a2b67c0ee",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-27",
-  "assets": { "directory": "./site/dist", "not_found_handling": "404-page" }
+  "assets": { "directory": "./site/dist", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "vibed", "database_id": "2d9960fd-e005-4260-9d69-952f9b561d04" }],
+  // 20 shares per minute per IP; the IP only keys the limiter (hashed in memory), it is never stored
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "2026", "simple": { "limit": 20, "period": 60 } }],
+  // no request logs: they would hold IPs next to the timing of each share
+  "observability": { "enabled": false }
 }

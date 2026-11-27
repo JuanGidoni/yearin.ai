@@ -8,6 +8,8 @@ export interface Provider {
   discover?(from: number): FileTask[];
   state?(): any;
   parse?(file: string, c: Collector, state: any): void;
+  /** For agents without log files: is their store on this machine? */
+  detect?(): boolean;
   /** Work done on the main thread (SQLite databases, small JSON stores). */
   direct?(c: Collector): Promise<void> | void;
   /** Runs after workers finish, with their merged data (dedupe against caches). */

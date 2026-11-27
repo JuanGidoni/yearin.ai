@@ -14,9 +14,10 @@ export const AGENT_NAMES: Record<string, string> = Object.fromEntries(PROVIDERS.
 const byId = new Map(PROVIDERS.map((p) => [p.id, p]));
 
 /** Parses files one by one (inside a worker or inline): one result per file, so each can be cached. */
-export function parseFiles(tasks: { provider: string; path: string }[], from: number, to: number): [string, Data][] {
+export function parseFiles(tasks: { provider: string; path: string; size?: number }[], from: number, to: number, onBytes?: (n: number) => void): [string, Data][] {
   const out: [string, Data][] = [];
   const states = new Map<string, any>();
+  let pending = 0;
   for (const t of tasks) {
     const p = byId.get(t.provider);
     if (!p?.parse) continue;
@@ -27,8 +28,55 @@ export function parseFiles(tasks: { provider: string; path: string }[], from: nu
       p.parse(t.path, c, st);
     } catch {}
     out.push([t.path, c.finish()]);
+    pending += t.size || 0;
+    if (onBytes && pending > 24e6) {
+      onBytes(pending);
+      pending = 0;
+    }
   }
+  if (onBytes && pending) onBytes(pending);
   return out;
+}
+
+export interface Detected {
+  id: string;
+  name: string;
+  files: number;
+  bytes: number;
+}
+
+/** Which agents have history on this machine (log files found, or their database exists). */
+export function discover(from: number): { tasks: FileTask[]; agents: Detected[] } {
+  const tasks: FileTask[] = [];
+  const agents: Detected[] = [];
+  for (const p of PROVIDERS) {
+    let files = 0, bytes = 0;
+    if (p.discover) {
+      try {
+        const found = p.discover(from);
+        tasks.push(...found);
+        files = found.length;
+        bytes = found.reduce((a, t) => a + t.size, 0);
+      } catch {}
+    }
+    let has = files > 0;
+    if (!has && p.detect) {
+      try {
+        has = p.detect();
+      } catch {}
+    }
+    if (has) agents.push({ id: p.id, name: p.name, files, bytes });
+  }
+  return { tasks, agents };
+}
+
+export interface CollectOptions {
+  /** reuse the result of discover() */
+  tasks?: FileTask[];
+  /** only these agents */
+  only?: Set<string>;
+  /** bytes read so far, out of the total */
+  onProgress?: (done: number, total: number) => void;
 }
 
 export interface CollectInfo {
@@ -42,14 +90,10 @@ export interface CollectInfo {
 const DEBUG = !!process.env.VIBED_DEBUG;
 const mark = (label: string, t0: number) => DEBUG && console.error(`  ${label.padEnd(22)} ${(performance.now() - t0).toFixed(0)}ms`);
 
-export async function collect(from: number, to: number, workerURL: URL | null, cache: FileCache | null = null): Promise<{ data: Data; info: CollectInfo }> {
+export async function collect(from: number, to: number, workerURL: URL | null, cache: FileCache | null = null, opts: CollectOptions = {}): Promise<{ data: Data; info: CollectInfo }> {
   const start = performance.now();
-  const all: FileTask[] = [];
-  for (const p of PROVIDERS) {
-    try {
-      if (p.discover) all.push(...p.discover(from));
-    } catch {}
-  }
+  const keep = (id: string) => !opts.only || opts.only.has(id);
+  const all: FileTask[] = (opts.tasks ?? discover(from).tasks).filter((t) => keep(t.provider));
   mark("discover", start);
   // unchanged files come from the cache; only new or grown logs are read
   const data = emptyData();
@@ -76,13 +120,19 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
     g.size += t.size;
   }
   const bytes = tasks.reduce((a, t) => a + t.size, 0);
+  let done = 0;
+  const progress = (n: number) => {
+    done += n;
+    opts.onProgress?.(done, bytes);
+  };
+  opts.onProgress?.(0, bytes);
   const cores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
   const max = Number(process.env.VIBED_WORKERS) || 8;
   const n = workerURL && bytes > 48e6 ? Math.max(1, Math.min(cores - 1, max, groups.size)) : 0;
 
   const jobs: Promise<void>[] = [];
   if (n === 0) {
-    take(parseFiles(tasks, from, to));
+    take(parseFiles(tasks, from, to, progress));
   } else {
     // largest groups first into the lightest bin
     const bins = Array.from({ length: n }, () => ({ tasks: [] as FileTask[], size: 0 }));
@@ -93,21 +143,22 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
     }
     for (const bin of bins) {
       if (!bin.tasks.length) continue;
-      const files = bin.tasks.map((t) => ({ provider: t.provider, path: t.path }));
+      const files = bin.tasks.map((t) => ({ provider: t.provider, path: t.path, size: t.size }));
       jobs.push(
         new Promise<void>((resolve) => {
           // a small young generation keeps each worker's heap tight: it only holds counters between lines
           const young = Number(process.env.VIBED_YOUNG) || 4;
           const w = new Worker(workerURL!, { workerData: { vibed: true, files, from, to }, ...(young ? { resourceLimits: { maxYoungGenerationSizeMb: young } } : {}) });
           const t0 = performance.now();
-          w.once("message", (d: [string, Data][]) => {
+          w.on("message", (m: { progress?: number; results?: [string, Data][] }) => {
+            if (m.progress) return progress(m.progress);
             mark(`worker ${(bin.size / 1e6).toFixed(0)}MB`, t0);
-            take(d);
+            take(m.results || []);
             resolve();
             w.terminate();
           });
           w.once("error", () => {
-            take(parseFiles(files, from, to));
+            take(parseFiles(files, from, to, progress));
             resolve();
           });
         }),
@@ -117,7 +168,7 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
   // SQLite / small stores on the main thread while workers chew through logs
   const direct = new Collector(from, to);
   for (const p of PROVIDERS) {
-    if (!p.direct) continue;
+    if (!p.direct || !keep(p.id)) continue;
     const t0 = performance.now();
     try {
       await p.direct(direct);
@@ -128,7 +179,7 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
   merge(data, direct.finish());
   const post = new Collector(from, to);
   for (const p of PROVIDERS) {
-    if (!p.post) continue;
+    if (!p.post || !keep(p.id)) continue;
     const t0 = performance.now();
     try {
       await p.post(post, data);

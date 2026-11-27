@@ -6,9 +6,9 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" />
     <title>vibed — share your year with AI agents</title>
-    <meta name="description" content="One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. 100% local." />
+    <meta name="description" content="One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. Runs on your machine; nothing is uploaded unless you say so." />
     <meta property="og:title" content="vibed — share your year with AI agents" />
-    <meta property="og:description" content="npx vibed · stats and a video of your year with AI coding agents. Runs 100% on your machine." />
+    <meta property="og:description" content="npx vibed · stats and a video of your year with AI coding agents. Runs on your machine." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="%SITE_URL%/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="%SITE_URL%/og.png" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
     <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="site.css" />
     <script type="module" src="main.js"></script>
@@ -38,14 +38,14 @@
     <main>
       <section class="hero">
         <!--TILES-->
-        <h1 class="px">Share your year with AI&nbsp;agents.</h1>
+        <h1 class="px">Share your year with <span class="hl">AI&nbsp;agents</span>.<span class="caret" aria-hidden="true"></span></h1>
         <p class="lede">One command reads the local history of Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more, and turns it into stats and a 9:16 video to share.</p>
         <div class="cmd" id="cmd">
           <span class="prompt px" aria-hidden="true">$</span>
           <code class="px" id="cmd-text">npx vibed</code>
           <button class="copy-btn" id="copy" type="button" aria-label="Copy command">Copy</button>
         </div>
-        <p class="fine">Runs 100% on your machine. No account, nothing uploaded. Node 18+.</p>
+        <p class="fine">Runs on your machine. Nothing is uploaded unless you say so. Node 18+.</p>
       </section>
 
       <section class="watch" id="watch">
@@ -112,37 +112,77 @@
         <div>
           <b class="px">03</b>
           <h3>Watch &amp; share</h3>
-          <p>A local page opens with your stats and a vertical video with music. Add your handle and download the MP4.</p>
+          <p>A local page opens with your stats and a vertical video with music. Add your handle and download the MP4. Share your rank if you want to.</p>
         </div>
       </section>
 
-      <section class="levels">
+      <section class="levels" id="levels">
         <h2 class="px">Which one are you?</h2>
         <p>Your year ends with a title. vibed checks your habits against twelve of them and gives you the one you beat by the most.</p>
-        <ul class="lv">
-          <li data-level="whale"><b>The Token Whale</b><span>Burn through 2 billion tokens in a year.</span></li>
-          <li data-level="polite"><b>The Diplomat</b><span>Say please or thanks in 1 of every 8 prompts.</span></li>
-          <li data-level="owl"><b>The Night Owl</b><span>Send 18% of your prompts between midnight and 5 AM.</span></li>
-          <li data-level="bird"><b>The Early Bird</b><span>Get 22% of your prompts in before 9 AM.</span></li>
-          <li data-level="streak"><b>The Machine</b><span>Show up 30 days in a row.</span></li>
-          <li data-level="marathon"><b>The Marathoner</b><span>Keep one session going for 6 hours of active work.</span></li>
-          <li data-level="poly"><b>The Polyglot</b><span>Work with 4 or more different agents.</span></li>
-          <li data-level="weekend"><b>The Weekend Warrior</b><span>Put a third of your prompts on weekends.</span></li>
-          <li data-level="boss"><b>The Director</b><span>Stop your agent mid-answer in 6% of your prompts.</span></li>
-          <li data-level="delegator"><b>The Delegator</b><span>Set off 25 tool calls per prompt on average.</span></li>
-          <li data-level="spicy"><b>The Hothead</b><span>Swear in 4% of your prompts. They had it coming.</span></li>
-          <li data-level="vibe"><b>The Vibe Coder</b><span>None of the above: steady prompts, good taste.</span></li>
-        </ul>
+        <div class="select">
+          <div class="stage" aria-hidden="true">
+            <canvas class="stage-glow" width="1" height="1"></canvas>
+            <div class="stage-hero"><div class="stage-icon"></div><div class="stage-burst"></div></div>
+            <div class="stage-copy">
+              <p class="stage-name px">The Token Whale</p>
+              <p class="stage-req">Burn through 2 billion tokens in a year.</p>
+            </div>
+            <i class="stage-timer"></i>
+          </div>
+          <ul class="lv" aria-label="The twelve titles">
+          <li><button type="button" data-level="whale" aria-pressed="true"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Token Whale</b><span class="req">Burn through 2 billion tokens in a year.</span></button></li>
+          <li><button type="button" data-level="polite" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Diplomat</b><span class="req">Say please or thanks in 1 of every 8 prompts.</span></button></li>
+          <li><button type="button" data-level="owl" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Night Owl</b><span class="req">Send 18% of your prompts between midnight and 5 AM.</span></button></li>
+          <li><button type="button" data-level="bird" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Early Bird</b><span class="req">Get 22% of your prompts in before 9 AM.</span></button></li>
+          <li><button type="button" data-level="streak" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Machine</b><span class="req">Show up 30 days in a row.</span></button></li>
+          <li><button type="button" data-level="marathon" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Marathoner</b><span class="req">Keep one session going for 6 hours of active work.</span></button></li>
+          <li><button type="button" data-level="poly" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Polyglot</b><span class="req">Work with 4 or more different agents.</span></button></li>
+          <li><button type="button" data-level="weekend" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Weekend Warrior</b><span class="req">Put a third of your prompts on weekends.</span></button></li>
+          <li><button type="button" data-level="boss" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Director</b><span class="req">Stop your agent mid-answer in 6% of your prompts.</span></button></li>
+          <li><button type="button" data-level="delegator" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Delegator</b><span class="req">Set off 25 tool calls per prompt on average.</span></button></li>
+          <li><button type="button" data-level="spicy" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Hothead</b><span class="req">Swear in 4% of your prompts. They had it coming.</span></button></li>
+          <li><button type="button" data-level="vibe" aria-pressed="false"><span class="ic" aria-hidden="true"></span><b><span class="the">The </span>Vibe Coder</b><span class="req">None of the above: steady prompts, good taste.</span></button></li>
+          </ul>
+        </div>
       </section>
-      <section class="private">
-        <h2 class="px">Private by design</h2>
-        <p>vibed never talks to the network. It reads the files your agents already keep on disk, serves the page on <code>localhost</code> and your browser encodes the video. Your prompts never leave your computer.</p>
+      <section class="private" id="private">
+        <h2 class="px">Your year stays yours.</h2>
+        <div class="private-grid">
+          <div>
+            <h3>Stays on your machine. Always.</h3>
+            <p>vibed reads the files your agents already keep on disk. Your prompts, code, file and project names never leave your computer. The page runs on <code>localhost</code> and your browser makes the video.</p>
+          </div>
+          <div>
+            <h3>Shared only if you say yes.</h3>
+            <p>At the start vibed asks if you want your worldwide and country rank. Say yes and it sends rounded, anonymous totals and percentages (tokens, days, streak, agents, models, habits); your country comes from the connection. No IP or exact time is kept. Say no, or run <code>npx vibed --no-share</code>, and nothing leaves at all. <a href="/privacy">Every detail →</a></p>
+          </div>
+        </div>
       </section>
     </main>
 
     <footer class="foot">
-      <span class="px">npx vibed</span>
-      <span>2026 edition · nothing leaves your machine</span>
+      <div class="foot-main">
+        <a class="by" href="https://midu.dev" rel="noopener">
+          <svg class="midu" viewBox="0 0 228 198" aria-hidden="true"><path fill="#199afc" d="M73.2 126.4c-15 15-15 39.3 0 54.3L19 126.4C4 111.5 4 87.2 19 72.2L73.2 18c15-15 39.2-15 54.2 0s15 39.2 0 54.2z"/><path fill="#1d5682" d="m73.2 126.4 27.1-27.1 27.1 27.1c15 15 15 39.3 0 54.3-15 14.9-39.2 14.9-54.2 0-15-15-15-39.3 0-54.3"/><path fill="#199afc" d="M185.5 84.3c8.3-8.2 8.3-21.7 0-29.9l30 29.9c8.2 8.3 8.2 21.7 0 30l-30 30c-8.3 8.3-21.7 8.3-30 0s-8.3-21.7 0-30z"/><path fill="#1d5682" d="m185.5 84.3-15 15-15-15c-8.3-8.2-8.3-21.7 0-29.9 8.3-8.3 21.7-8.3 30 0 8.3 8.2 8.3 21.7 0 29.9"/></svg>
+          <span><small class="px">a project by</small><b class="px">midudev</b></span>
+        </a>
+        <p class="made">Made with <svg class="heart" viewBox="0 0 11 11" fill="#ff6fae" shape-rendering="crispEdges" aria-label="love"><path d="M1 1h3v1h1v1h1V2h1V1h3v1h1v3h-1v1H9v1H8v1H7v1H6v1H5V9H4V8H3V7H2V6H1V5H0V2h1z"/></svg> by <a href="https://midu.dev" rel="noopener">midudev</a>. Live coding on Twitch, videos on YouTube and courses for developers at <a href="https://midu.dev" rel="noopener">midu.dev</a>.</p>
+        <nav class="socials" aria-label="midudev on social media">
+          <a href="https://twitch.tv/midudev" rel="noopener" aria-label="midudev on Twitch" style="--brand:#9146ff"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></svg></a><a href="https://youtube.com/@midudev" rel="noopener" aria-label="midudev on YouTube" style="--brand:#ff0033"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg></a><a href="https://x.com/midudev" rel="noopener" aria-label="midudev on X" style="--brand:#ffffff"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"/></svg></a><a href="https://instagram.com/midu.dev" rel="noopener" aria-label="midudev on Instagram" style="--brand:#e4405f"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/></svg></a><a href="https://tiktok.com/@midudev" rel="noopener" aria-label="midudev on TikTok" style="--brand:#25f4ee"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a><a href="https://linkedin.com/in/midudev" rel="noopener" aria-label="midudev on LinkedIn" style="--brand:#0a66c2"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M218.123 218.127h-37.931v-59.403c0-14.165-.253-32.4-19.728-32.4-19.756 0-22.779 15.434-22.779 31.369v60.43h-37.93V95.967h36.413v16.694h.51a39.907 39.907 0 0 1 35.928-19.733c38.445 0 45.533 25.288 45.533 58.186l-.016 67.013ZM56.955 79.27c-12.157.002-22.014-9.852-22.016-22.009-.002-12.157 9.851-22.014 22.008-22.016 12.157-.003 22.014 9.851 22.016 22.008A22.013 22.013 0 0 1 56.955 79.27m18.966 138.858H37.95V95.967h37.97v122.16ZM237.033.018H18.89C8.58-.098.125 8.161-.001 18.471v219.053c.122 10.315 8.576 18.582 18.89 18.474h218.144c10.336.128 18.823-8.139 18.966-18.474V18.454c-.147-10.33-8.635-18.588-18.966-18.453"/></svg></a><a href="https://discord.gg/midudev" rel="noopener" aria-label="midudev on Discord" style="--brand:#5865f2"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a><a href="https://github.com/midudev" rel="noopener" aria-label="midudev on GitHub" style="--brand:#ffffff"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
+        </nav>
+      </div>
+      <div class="foot-links">
+        <a href="#watch">The video</a>
+        <a href="#levels">Titles</a>
+        <a href="/privacy">Privacy</a>
+        <a href="%REPO_URL%" rel="noopener">Source</a>
+        <a href="https://www.npmjs.com/package/vibed" rel="noopener">npm</a>
+      </div>
+      <div class="foot-bottom">
+        <span class="px">npx vibed</span>
+        <span>2026 edition · MIT</span>
+        <span class="legal">Not affiliated with Anthropic, OpenAI, Google, GitHub, Cursor or any agent shown. Logos belong to their owners.</span>
+      </div>
     </footer>
   </body>
 </html>

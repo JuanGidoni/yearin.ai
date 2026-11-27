@@ -1,0 +1,85 @@
+@font-face {
+  font-family: "Geist Pixel";
+  src: url(fonts/GeistPixel-Square.woff2) format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist";
+  src: url(fonts/Geist-Variable.woff2) format("woff2");
+  font-weight: 400 560;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
+  size-adjust: 109.06%;
+  ascent-override: 92.15%;
+  descent-override: 27.05%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist Pixel Fallback";
+  src: local("Courier New"), local("Courier");
+  size-adjust: 87.7%;
+  ascent-override: 114.6%;
+  descent-override: 33.64%;
+  line-gap-override: 0%;
+}
+:root {
+  --dim: #8f8f8f;
+  --mute: #5c5c5c;
+  --line: #1f1f1f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { background: #000; }
+body {
+  margin: 0;
+  background: #000;
+  color: #fff;
+  font: 400 17px/1.55 Geist, "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+.px, code { font-family: "Geist Pixel", "Geist Pixel Fallback", ui-monospace, monospace; font-weight: 400; }
+a { color: inherit; }
+.nav, main, .foot { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
+.nav { display: flex; align-items: center; gap: 14px; height: 76px; }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+.brand .word { font-size: 30px; line-height: 1; color: #fff; }
+.brand .tag { font-size: 13px; line-height: 1; color: #000; background: #c6f432; padding: 4px 6px 3px; transform: rotate(-4deg) translateY(-1px); box-shadow: 3px 3px 0 #2a1a57; }
+.gh { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; height: 38px; padding: 0 14px; border: 1px solid #262626; background: rgba(0, 0, 0, 0.6); color: #fff; text-decoration: none; font-size: 14px; font-weight: 500; transition: border-color 0.2s, background 0.2s; }
+.gh:hover { border-color: #555; background: #0d0d0d; }
+.doc { max-width: 820px; padding-top: 48px; padding-bottom: 40px; }
+.doc .eyebrow { color: #c6f432; font-size: 15px; margin: 0 0 12px; }
+.doc h1 { font-size: clamp(40px, 6vw, 72px); line-height: 0.95; letter-spacing: -0.01em; margin: 0 0 20px; text-wrap: balance; }
+.doc .lead { font-size: 20px; color: var(--dim); margin: 0 0 40px; text-wrap: pretty; }
+.tldr { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); margin-bottom: 56px; background: rgba(0, 0, 0, 0.7); }
+.tldr div { padding: 18px 18px 20px; display: grid; gap: 6px; }
+.tldr div + div { border-left: 1px solid var(--line); }
+.tldr b { color: #c6f432; font-size: 17px; }
+.tldr span { color: var(--dim); font-size: 15px; }
+.doc section { border-top: 1px solid var(--line); padding: 32px 0 8px; }
+.doc h2 { color: #fff; font-size: 24px; font-weight: 500; margin: 0 0 14px; }
+.doc p, .doc li { color: var(--dim); font-size: 17px; line-height: 1.65; }
+.doc b { color: #fff; font-weight: 500; }
+.doc a { color: #fff; }
+.doc ul { padding-left: 20px; }
+.doc code, .doc kbd { font-family: "Geist Pixel", "Geist Pixel Fallback", ui-monospace, monospace; color: #fff; font-size: 0.92em; }
+.doc kbd { border: 1px solid #333; padding: 0 5px; }
+.table { overflow-x: auto; margin: 18px 0; }
+.doc table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.doc th { text-align: left; color: var(--mute); font-weight: 450; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); }
+.doc td { vertical-align: top; color: var(--dim); padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line); }
+.doc td:first-child { color: #fff; width: 32%; }
+.doc td:nth-child(2) { font-family: "Geist Pixel", "Geist Pixel Fallback", monospace; color: #c6f432; width: 24%; }
+.updated { font-size: 14px !important; color: var(--mute) !important; }
+.foot { border-top: 1px solid var(--line); padding-top: 0; padding-bottom: 40px; color: var(--mute); font-size: 14px; display: grid; gap: 40px; }
+.foot-bottom { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px solid var(--line); padding-top: 24px; font-size: 13px; }
+.foot-bottom .px { color: #fff; text-decoration: none; }
+.foot-bottom .legal { margin-left: auto; color: #444; }
+@media (max-width: 860px) {
+  .tldr { grid-template-columns: 1fr; }
+  .tldr div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .foot-bottom .legal { margin-left: 0; }
+}

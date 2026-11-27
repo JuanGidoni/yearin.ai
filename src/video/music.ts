@@ -12,8 +12,8 @@ export const TRACKS: { id: TrackId; name: string }[] = [
 const midi = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
 const cache = new Map<string, Promise<AudioBuffer | null>>();
-/** Same track and scene layout → same soundtrack: rendered once. */
-export function renderMusic(track: TrackId, duration: number, cues: number[], sampleRate = 44100): Promise<AudioBuffer | null> {
+/** Same track and scene layout → same soundtrack: rendered once. 48 kHz: what every encoder takes, Opus included. */
+export function renderMusic(track: TrackId, duration: number, cues: number[], sampleRate = 48000): Promise<AudioBuffer | null> {
   if (track === "none") return Promise.resolve(null);
   const key = `${track}|${duration}|${cues.join(",")}|${sampleRate}`;
   let hit = cache.get(key);

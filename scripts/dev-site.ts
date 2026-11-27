@@ -74,7 +74,10 @@ Bun.serve({
         { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } },
       );
     }
-    const path = normalize(join(out, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
+    // like Cloudflare: /privacy serves privacy.html
+    let rel = url.pathname === "/" ? "/index.html" : url.pathname;
+    if (!extname(rel) && existsSync(join(out, rel + ".html"))) rel += ".html";
+    const path = normalize(join(out, decodeURIComponent(rel)));
     if (!path.startsWith(out + sep) || !existsSync(path)) return new Response(Bun.file(join(out, "404.html")), { status: 404, headers: { "content-type": TYPES[".html"] } });
     return new Response(Bun.file(path), { headers: { "content-type": TYPES[extname(path)] || "application/octet-stream", "cache-control": "no-store" } });
   },

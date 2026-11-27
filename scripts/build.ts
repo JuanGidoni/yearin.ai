@@ -1,7 +1,8 @@
 // Builds the npm package (dist/) and the landing page (site/dist/).
 //   bun scripts/build.ts [pkg|site]
-import { rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, chmodSync, readdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 const minCSS = (css: string) =>
   css
@@ -11,7 +12,48 @@ const minCSS = (css: string) =>
     .replace(/;}/g, "}")
     .trim();
 
+const minHTML = (html: string) =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/>\s+</g, "><")
+    .replace(/\n\s+/g, " ")
+    .trim();
+
 export const root = new URL("..", import.meta.url).pathname;
+/** where the landing page and the comparison API live (override with SITE_URL / VIBED_API_URL) */
+export const DEFAULT_SITE = "https://vibed.midudev.workers.dev";
+
+/**
+ * Copies the fonts under content-hashed names (so they can be cached forever) and returns a function that
+ * rewrites `fonts/Name.woff2` references in any text.
+ */
+function hashFonts(outDir: string) {
+  const src = join(root, "src/web/fonts");
+  mkdirSync(join(outDir, "fonts"), { recursive: true });
+  const map: [string, string][] = [];
+  for (const f of readdirSync(src)) {
+    if (!f.endsWith(".woff2")) {
+      copyFileSync(join(src, f), join(outDir, "fonts", f));
+      continue;
+    }
+    const hash = createHash("sha256").update(readFileSync(join(src, f))).digest("hex").slice(0, 8);
+    const named = f.replace(/\.woff2$/, `.${hash}.woff2`);
+    copyFileSync(join(src, f), join(outDir, "fonts", named));
+    map.push([`fonts/${f}`, `fonts/${named}`]);
+  }
+  return (text: string) => map.reduce((t, [a, b]) => t.replaceAll(a, b), text);
+}
+
+/** Applies `fn` to every built .js file under dir (font names inside the bundles). */
+function rewriteJS(dir: string, fn: (t: string) => string) {
+  for (const e of readdirSync(dir, { withFileTypes: true, recursive: true } as any) as any[]) {
+    if (!e.isFile() || !e.name.endsWith(".js")) continue;
+    const file = join(e.parentPath ?? e.path, e.name);
+    const t = readFileSync(file, "utf8");
+    const r = fn(t);
+    if (r !== t) writeFileSync(file, r);
+  }
+}
 
 async function build(opts: Parameters<typeof Bun.build>[0]) {
   const r = await Bun.build({ ...opts, throw: false } as any);
@@ -30,7 +72,8 @@ export async function buildPkg() {
     target: "node",
     format: "esm",
     minify: true,
-    define: { VIBED_VERSION: JSON.stringify(pkg.version) },
+    // VIBED_API_URL=https://your.domain bun run build  → where anonymous comparisons go (off when empty)
+    define: { VIBED_VERSION: JSON.stringify(pkg.version), VIBED_API: JSON.stringify(process.env.VIBED_API_URL ?? DEFAULT_SITE) },
     banner: "#!/usr/bin/env node",
   });
   chmodSync(join(dist, "cli.js"), 0o755);
@@ -44,9 +87,10 @@ export async function buildPkg() {
     minify: true,
     naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]" },
   });
-  writeFileSync(join(web, "app.css"), minCSS(readFileSync(join(root, "src/web/app.css"), "utf8")));
-  writeFileSync(join(web, "index.html"), readFileSync(join(root, "src/web/index.html"), "utf8").replace(/\n\s*/g, "\n"));
-  cpSync(join(root, "src/web/fonts"), join(web, "fonts"), { recursive: true });
+  const fonts = hashFonts(web);
+  writeFileSync(join(web, "app.css"), fonts(minCSS(readFileSync(join(root, "src/web/app.css"), "utf8"))));
+  writeFileSync(join(web, "index.html"), fonts(readFileSync(join(root, "src/web/index.html"), "utf8").replace(/\n\s*/g, "\n")));
+  rewriteJS(web, fonts);
 }
 
 /**
@@ -58,7 +102,7 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   const site = (o.site || "").replace(/\/+$/, "");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  await build({
+  const built = await build({
     entrypoints: [join(root, "site/main.ts")],
     outdir: out,
     target: "browser",
@@ -66,10 +110,32 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
     splitting: true,
     minify: o.minify ?? true,
     sourcemap: o.minify === false ? "inline" : "none",
-    naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]" },
+    // hashed entry and chunks live in /c/ so everything JS can be cached forever (see _headers)
+    naming: { entry: "c/[name]-[hash].[ext]", chunk: "c/[name]-[hash].[ext]" },
   });
-  const css = readFileSync(join(root, "site/site.css"), "utf8");
-  writeFileSync(join(out, "site.css"), o.minify === false ? css : minCSS(css));
+  const mainEntry = built.outputs.find((x) => x.kind === "entry-point")!.path.slice(out.length + 1);
+  const fonts = hashFonts(out);
+  rewriteJS(out, fonts);
+  const readCSS = (name: string) => {
+    const raw = fonts(readFileSync(join(root, "site", name), "utf8"));
+    return o.minify === false ? raw : minCSS(raw);
+  };
+  const css = readCSS("site.css");
+  const privacyCss = readCSS("privacy.css");
+  // kept as a file for the 404 page; index and privacy get their own CSS inline (no render-blocking request)
+  writeFileSync(join(out, "site.css"), css);
+  // the pixel font draws the headline (the LCP) and weighs ~5 KB: it rides inside the HTML instead of costing a round trip
+  const pixel = readdirSync(join(out, "fonts")).find((f) => f.startsWith("GeistPixel-Square."))!;
+  const pixelURI = `data:font/woff2;base64,${readFileSync(join(out, "fonts", pixel)).toString("base64")}`;
+  const pixelPreloadRx = new RegExp(`\\s*<link rel="preload" href="fonts/${pixel.replace(/\./g, "\\.")}"[^>]*>`);
+  const inline = (h: string, linkHref: string, sheet: string) => {
+    const embedded = sheet.replace(`url(fonts/${pixel})`, `url(${pixelURI})`);
+    const outHtml = fonts(h)
+      .replace(`<link rel="stylesheet" href="${linkHref}" />`, `<style>${embedded}</style>`)
+      .replace(pixelPreloadRx, "")
+      .replace('src="main.js"', `src="${mainEntry}"`);
+    return o.minify === false ? outHtml : minHTML(outHtml);
+  };
   // fresh import so the dev server picks up edits to the tiles without a restart
   const { tilesHTML } = await import(`../site/tiles.html.ts?v=${Date.now()}`);
   // REPO_URL=https://github.com/you/vibed bun run build:site
@@ -77,11 +143,27 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   let html = readFileSync(join(root, "site/index.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo).replace("<!--TILES-->", tilesHTML());
   if (!site) html = html.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta property="og:url"[^>]*>/g, "");
   if (o.inject) html = html.replace("</body>", `${o.inject}\n  </body>`);
-  writeFileSync(join(out, "index.html"), html);
+  writeFileSync(join(out, "index.html"), inline(html, "site.css", css));
+  let privacy = readFileSync(join(root, "site/privacy.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo);
+  if (!site) privacy = privacy.replace(/\s*<link rel="canonical"[^>]*>/, "");
+  if (o.inject) privacy = privacy.replace("</body>", `${o.inject}\n  </body>`);
+  writeFileSync(join(out, "privacy.html"), inline(privacy, "privacy.css", privacyCss));
   writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\n${site ? `Sitemap: ${site}/sitemap.xml\n` : ""}`);
-  if (site) writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}/</loc></url></urlset>\n`);
-  cpSync(join(root, "src/web/fonts"), join(out, "fonts"), { recursive: true });
+  if (site) writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}/</loc></url><url><loc>${site}/privacy</loc></url></urlset>\n`);
   cpSync(join(root, "site/public"), out, { recursive: true });
+  writeFileSync(join(out, "404.html"), fonts(readFileSync(join(out, "404.html"), "utf8")));
+  // Cloudflare static assets: content-hashed files never change, so browsers keep them for a year
+  const sansFont = readdirSync(join(out, "fonts")).find((f) => f.startsWith("Geist-Variable."));
+  writeFileSync(
+    join(out, "_headers"),
+    `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n` +
+      ["/fonts/*", "/c/*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable\n`).join("") +
+      ["/og.png", "/favicon.svg"].map((p) => `${p}\n  Cache-Control: public, max-age=86400\n`).join("") +
+      // HTML pages cache briefly at the edge and revalidate in background; sans font starts downloading via Early Hints
+      ["/", "/privacy"]
+        .map((p) => `${p}\n  Cache-Control: public, max-age=300, stale-while-revalidate=86400\n  Link: </fonts/${sansFont}>; rel=preload; as=font; type="font/woff2"; crossorigin\n`)
+        .join(""),
+  );
 }
 
 if (import.meta.main) {
@@ -92,9 +174,7 @@ if (import.meta.main) {
       console.log("package → dist/");
     }
     if (!only || only === "site") {
-      // SITE_URL=https://your.domain bun run build:site
-      if (!process.env.SITE_URL) console.warn("  SITE_URL not set: og:image and canonical use relative URLs");
-      await buildSite({ site: process.env.SITE_URL });
+      await buildSite({ site: process.env.SITE_URL ?? DEFAULT_SITE });
       console.log("site → site/dist/");
     }
   } catch (e: any) {

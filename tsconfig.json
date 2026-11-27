@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "types": ["bun", "node"]
   },
-  "include": ["src", "site", "scripts", "test"],
+  "include": ["src", "site", "scripts", "test", "worker"],
   "exclude": ["site/dist", "dist"]
 }

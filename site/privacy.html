@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <title>Privacy · vibed</title>
+    <meta name="description" content="What vibed reads, what stays on your machine, and the anonymous numbers it shares only if you say yes." />
+    <link rel="canonical" href="%SITE_URL%/privacy" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
+    <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="privacy.css" />
+  </head>
+  <body class="doc-page">
+    <header class="nav">
+      <a class="brand" href="/" aria-label="vibed, 2026 edition">
+        <span class="px word">vibed</span>
+        <span class="px tag">2026</span>
+      </a>
+      <a class="gh" href="%REPO_URL%" rel="noopener">
+        <span>Source</span>
+      </a>
+    </header>
+
+    <main class="doc">
+      <p class="eyebrow px">Privacy</p>
+      <h1 class="px">Your year stays yours.</h1>
+      <p class="lead">vibed reads your agents' history on your computer and never uploads it. If, and only if, you say yes, it sends a handful of rounded, anonymous numbers so you can see how your year compares with everyone else's.</p>
+
+      <div class="tldr">
+        <div><b class="px">On your machine</b><span>Prompts, code, files, projects, your stats page and your video.</span></div>
+        <div><b class="px">Shared if you say yes</b><span>Rounded totals and percentages, plus your country. No account, no IP.</span></div>
+        <div><b class="px">Your call, always</b><span><code>--no-share</code> never sends. <code>--forget</code> deletes what you sent.</span></div>
+      </div>
+
+      <section>
+        <h2>1. What happens on your computer</h2>
+        <p><code>npx vibed</code> reads the log files and databases your AI coding agents already keep on disk (for example <code>~/.claude/projects</code>, <code>~/.codex/sessions</code> or OpenCode's database), computes your stats on your machine and serves your page on <code>localhost</code>. Your browser draws and encodes the video. None of this involves a server.</p>
+        <p>vibed writes two small files on your computer:</p>
+        <ul>
+          <li><code>~/.cache/vibed/&lt;year&gt;.json</code>: a cache of per-file counts so the next run is faster. It includes your most repeated short prompts (like "commit + push") because the page shows your catchphrase. Delete it any time, or use <code>--no-cache</code>.</li>
+          <li><code>~/.config/vibed/prefs.json</code>: your answer to the sharing question, a random install id (only if you share) and the last result, so the same numbers aren't sent twice.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>2. The question</h2>
+        <p>Before reading anything, vibed asks which agents to include and whether to compare your year with everyone. The answer is preselected as yes, both answers are one key away, and pressing <kbd>d</kbd> lists every field before you decide. vibed remembers what you chose and uses it as the default next time.</p>
+        <ul>
+          <li><code>npx vibed --no-share</code>: nothing is ever sent.</li>
+          <li><code>npx vibed --share</code>: share without being asked.</li>
+          <li>Non-interactive runs (<code>--json</code>, CI, piped output) never share unless you pass <code>--share</code>.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>3. Exactly what is sent if you say yes</h2>
+        <p>One HTTPS request to <code>/api/v1/share</code> on this site. The payload is built in <a href="%REPO_URL%/blob/main/src/cli/share.ts" rel="noopener">src/cli/share.ts</a>, and nothing outside it leaves your machine:</p>
+        <div class="table">
+          <table>
+            <thead><tr><th>Field</th><th>Example</th><th>Why</th></tr></thead>
+            <tbody>
+              <tr><td>Tokens, cost, prompts, sessions, lines, active hours</td><td>23,100,000,000 · $9,250</td><td>Rankings. Rounded to 3 significant digits so a screenshot of your card can't be matched to your entry.</td></tr>
+              <tr><td>Active days, longest streak, peak hour, average session</td><td>157 · 34 · 12 · 17 min</td><td>Rankings and global charts.</td></tr>
+              <tr><td>Agents and models, with token counts</td><td>claude-code · claude-opus-5-5</td><td>Which tools people use. Only well-known public names; anything else is sent as "other".</td></tr>
+              <tr><td>Top tools and languages, as percentages</td><td>Shell 60% · TypeScript 40%</td><td>Global charts. Only tool families (Shell, Edit…) and known languages.</td></tr>
+              <tr><td>Hour, weekday and month mix, as percentages</td><td>[0, 1, 0, …]</td><td>"When does the world code" charts.</td></tr>
+              <tr><td>Habits per 100 prompts</td><td>please 1.2 · why 5.1</td><td>Fun global facts.</td></tr>
+              <tr><td>Your title, vibed version, year</td><td>The Token Whale · 2026.0.0</td><td>Title stats and compatibility.</td></tr>
+              <tr><td>Two one-way hashes</td><td>9f2c… (64 hex)</td><td>To update your entry instead of adding a new one. See below.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><b>Never sent:</b> prompts or any text you typed, code, shell commands, slash commands, file, folder or project names, paths, your username, machine or account identifiers, your agents' account ids.</p>
+      </section>
+
+      <section>
+        <h2>4. How you're recognized without being known</h2>
+        <p>Sharing twice shouldn't count you twice, so the request carries two hashes, computed on your computer:</p>
+        <ul>
+          <li><b>Install id</b>: a random UUID created the first time you share, kept only in <code>prefs.json</code>. It isn't derived from your machine, account or network. What's sent is its SHA-256 hash.</li>
+          <li><b>History anchor</b>: the SHA-256 of your first active days of the year that are more than 45 days old (date and number of prompts). That history can no longer change, so if you delete <code>prefs.json</code> your next share still updates the same entry.</li>
+        </ul>
+        <p>On the server both hashes are hashed again with a secret key before they're stored. Even with a copy of the database, nobody can check whether a given install id or history belongs to an entry.</p>
+      </section>
+
+      <section>
+        <h2>5. Where it goes and what is stored</h2>
+        <p>The API is a Cloudflare Worker and the numbers live in a Cloudflare D1 (SQLite) database, both run by vibed on Cloudflare's network. The code is in <a href="%REPO_URL%/tree/main/worker" rel="noopener">worker/</a>.</p>
+        <ul>
+          <li><b>Stored:</b> one row per person and year with the fields above, the re-keyed hashes, the day of the last update (not the time), and your country as two letters (for example <code>ES</code>). Cloudflare derives the country from the connection; vibed never sees or stores your IP.</li>
+          <li><b>Not stored:</b> IP address, user agent, exact time, anything not listed above. Request logs are turned off. Your IP is only used, hashed and in memory, to rate-limit requests, and is then discarded.</li>
+          <li><b>Not served:</b> no endpoint returns anyone's row. You get your own percentiles back, and <code>/api/v1/global</code> returns totals only.</li>
+          <li><b>Not sent twice:</b> if your numbers haven't changed, vibed doesn't send them again for 12 hours and reuses your last rank. A new run with new numbers updates your entry.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>6. Rankings</h2>
+        <p>Your rank is the share of people below you, rounded. Worldwide ranks appear once 30 people have shared for the year; until then you're told how many have joined. A country only gets its own ranking, and only appears in global numbers, once 30 people from it have shared, so nobody in a small group can be singled out.</p>
+      </section>
+
+      <section>
+        <h2>7. Change your mind</h2>
+        <ul>
+          <li><code>npx vibed --forget</code> deletes your entry for the year (found by your install id, or by your history if you lost it) and turns sharing off on that machine.</li>
+          <li><code>npx vibed --no-share</code> keeps sharing off for that run; answering "No thanks" makes it the default.</li>
+          <li>Entries are kept to build each year's rankings. Nothing in them points back to you.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>8. Questions</h2>
+        <p>The whole thing is open: <a href="%REPO_URL%" rel="noopener">read the code</a> or open an issue there. vibed is a project by <a href="https://midu.dev" rel="noopener">midudev</a>.</p>
+        <p class="updated">Last updated November 27, 2026.</p>
+      </section>
+    </main>
+
+    <footer class="foot doc-foot">
+      <div class="foot-bottom">
+        <a class="px" href="/">npx vibed</a>
+        <span>2026 edition · MIT</span>
+        <span class="legal">Not affiliated with Anthropic, OpenAI, Google, GitHub, Cursor or any agent shown.</span>
+      </div>
+    </footer>
+  </body>
+</html>

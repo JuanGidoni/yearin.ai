@@ -7,6 +7,22 @@ export interface Named {
   name: string;
   count: number;
 }
+/** Where you stand among everyone who shared: fraction of people below you, per metric (0–1). */
+export interface Global {
+  total: number;
+  /** fewer people than the server's minimum have shared: no percentiles yet */
+  early?: boolean;
+  tokens?: number;
+  cost?: number;
+  prompts?: number;
+  activeDays?: number;
+  streak?: number;
+  lines?: number;
+  /** country Cloudflare saw (two letters) and, once it has enough people, your rank in it */
+  country?: string;
+  countryTotal?: number;
+  countryTokens?: number;
+}
 export interface Stats {
   version: 1;
   year: number;
@@ -55,4 +71,5 @@ export interface Stats {
   prompt: { avgWords: number; longest: number };
   archetype: Archetype;
   notes: string[];
+  global?: Global;
 }

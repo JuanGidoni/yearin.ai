@@ -40,6 +40,7 @@
     "build": "bun scripts/build.ts",
     "build:site": "bun scripts/build.ts site",
     "dev:site": "bun scripts/dev-site.ts",
+    "deploy": "bun scripts/build.ts site && wrangler deploy",
     "start": "bun scripts/build.ts pkg && node dist/cli.js",
     "prices": "bun scripts/prices.ts",
     "logos": "bun scripts/logos.ts",
@@ -50,8 +51,11 @@
   },
   "devDependencies": {
     "@lobehub/icons-static-svg": "^1.106.0",
+    "@mediabunny/aac-encoder": "1.66.5",
     "@types/bun": "latest",
     "@types/node": "^24.0.0",
-    "mediabunny": "^1.66.5"
+    "geist": "^1.9.2",
+    "mediabunny": "^1.66.5",
+    "wrangler": "^4.169.0"
   }
 }

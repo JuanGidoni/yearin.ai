@@ -97,9 +97,17 @@ export function emptyData(): Data {
 }
 
 const pad = (n: number) => (n < 10 ? "0" + n : "" + n);
+let dayStart = 0;
+let dayEnd = 0;
+let dayCached = "";
 export function dayKey(ts: number) {
+  if (ts >= dayStart && ts < dayEnd) return dayCached;
   const d = new Date(ts);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+  dayStart = new Date(y, m, day).getTime();
+  dayEnd = new Date(y, m, day + 1).getTime();
+  dayCached = `${y}-${pad(m + 1)}-${pad(day)}`;
+  return dayCached;
 }
 
 /** Multilingual word detectors for prompts (what people type to their agents). */
@@ -124,30 +132,37 @@ const count = (rx: RegExp, s: string) => {
 };
 
 const HOME = process.env.VIBED_HOME || homedir();
+const HOME_NORM = HOME.replace(/\\/g, "/");
 export function projectKey(cwd: string | undefined | null) {
   if (!cwd) return "";
   let p = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (HOME && p.startsWith(HOME.replace(/\\/g, "/"))) p = "~" + p.slice(HOME.length);
+  if (HOME_NORM && p.startsWith(HOME_NORM)) p = "~" + p.slice(HOME_NORM.length);
   return p;
 }
 export const projectName = (key: string) => basename(key) || key;
 
 /** Canonical tool families so stats read the same across agents. */
 const META_TOOLS = /^(report_intent|rename_session|think|wait|sleep|request_user_input\w*|ask_user\w*|askuserquestion|exitplanmode|enterplanmode|attempt_completion|toolsearch|tool_search|write_stdin|yield)$/;
+const toolFamilyCache = new Map<string, string>();
 export function toolFamily(raw: string): string {
+  const hit = toolFamilyCache.get(raw);
+  if (hit !== undefined) return hit;
   const n = raw.toLowerCase();
-  if (META_TOOLS.test(n)) return "";
-  if (n.startsWith("mcp__") || n.startsWith("mcp_") || n.includes("mcp")) return "MCP";
-  if (/^(bash|shell|exec|exec_command|local_shell|run_terminal_cmd|run_shell_command|terminal|command|powershell|run_command|execute_command|bashoutput|killshell)/.test(n)) return "Shell";
-  if (/(multiedit|^edit|str_replace|apply_patch|replace|patch|edit_file|search_replace|applydiff|apply_diff)/.test(n)) return "Edit";
-  if (/^(write|create|write_file|create_file|writefile|notebookedit|write_to_file)/.test(n)) return "Write";
-  if (/^(read|view|read_file|cat|open|readfile|read_many_files|notebookread|list_files|ls|list_directory|list|readdir)/.test(n)) return "Read";
-  if (/(grep|glob|search|find|codebase_search|file_search|ripgrep|rg)/.test(n) && !/web/.test(n)) return "Search";
-  if (/(web|fetch|browse|url|http)/.test(n)) return "Web";
-  if (/^(task|agent|spawn|subagent|dispatch_agent|delegate|new_task)/.test(n)) return "Subagents";
-  if (/(todo|plan|update_plan)/.test(n)) return "Plan";
-  if (/(skill)/.test(n)) return "Skills";
-  return raw.length > 24 ? raw.slice(0, 24) : raw;
+  let fam: string;
+  if (META_TOOLS.test(n)) fam = "";
+  else if (n.startsWith("mcp__") || n.startsWith("mcp_") || n.includes("mcp")) fam = "MCP";
+  else if (/^(bash|shell|exec|exec_command|local_shell|run_terminal_cmd|run_shell_command|terminal|command|powershell|run_command|execute_command|bashoutput|killshell)/.test(n)) fam = "Shell";
+  else if (/(multiedit|^edit|str_replace|apply_patch|replace|patch|edit_file|search_replace|applydiff|apply_diff)/.test(n)) fam = "Edit";
+  else if (/^(write|create|write_file|create_file|writefile|notebookedit|write_to_file)/.test(n)) fam = "Write";
+  else if (/^(read|view|read_file|cat|open|readfile|read_many_files|notebookread|list_files|ls|list_directory|list|readdir)/.test(n)) fam = "Read";
+  else if (/(grep|glob|search|find|codebase_search|file_search|ripgrep|rg)/.test(n) && !/web/.test(n)) fam = "Search";
+  else if (/(web|fetch|browse|url|http)/.test(n)) fam = "Web";
+  else if (/^(task|agent|spawn|subagent|dispatch_agent|delegate|new_task)/.test(n)) fam = "Subagents";
+  else if (/(todo|plan|update_plan)/.test(n)) fam = "Plan";
+  else if (/(skill)/.test(n)) fam = "Skills";
+  else fam = raw.length > 24 ? raw.slice(0, 24) : raw;
+  if (toolFamilyCache.size < 512) toolFamilyCache.set(raw, fam);
+  return fam;
 }
 
 const EXT_LANG: Record<string, string> = {
@@ -161,12 +176,18 @@ const EXT_LANG: Record<string, string> = {
   glsl: "GLSL", wgsl: "WGSL", metal: "Metal", prisma: "Prisma", gd: "GDScript", tex: "LaTeX", ml: "OCaml", elm: "Elm", gleam: "Gleam", v: "V",
 };
 export function languageOf(path: string): string | undefined {
-  const base = path.split(/[\\/]/).pop() || "";
-  if (/^dockerfile/i.test(base)) return "Docker";
-  if (/^makefile$/i.test(base)) return "Make";
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const base = slash >= 0 ? path.slice(slash + 1) : path;
+  if (!base) return undefined;
   const dot = base.lastIndexOf(".");
-  if (dot < 0) return undefined;
-  return EXT_LANG[base.slice(dot + 1).toLowerCase()];
+  if (dot >= 0) {
+    const lang = EXT_LANG[base.slice(dot + 1).toLowerCase()];
+    if (lang) return lang;
+  }
+  const low = base.toLowerCase();
+  if (low.startsWith("dockerfile")) return "Docker";
+  if (low === "makefile") return "Make";
+  return undefined;
 }
 
 const SKIP_CMDS = new Set(["cd", "echo", "true", "false", "set", "export", "then", "fi", "do", "done", "else", "if", "for", "while", "sleep", "exit", "local", "[", "test", "pwd", "source", "."]);
@@ -190,10 +211,32 @@ export function commandsOf(cmd: string): string[] {
   return out;
 }
 
+const countLines = (s: string) => {
+  let n = 1;
+  for (let i = s.indexOf("\n"); i >= 0; i = s.indexOf("\n", i + 1)) n++;
+  return n;
+};
+const countWords = (s: string) => {
+  let n = 0;
+  let inWord = false;
+  for (let i = 0, len = s.length; i < len; i++) {
+    const c = s.charCodeAt(i);
+    const ws = c <= 32 || c === 160;
+    if (!ws && !inWord) {
+      n++;
+      inWord = true;
+    } else if (ws) inWord = false;
+  }
+  return n;
+};
+
 /** Line diff by multiset: lines present only in `after` are added, only in `before` removed. */
 export function diffLines(before: string, after: string): [number, number] {
-  const a = before ? before.split("\n") : [];
-  const b = after ? after.split("\n") : [];
+  if (before === after) return [0, 0];
+  if (!before) return [countLines(after), 0];
+  if (!after) return [0, countLines(before)];
+  const a = before.split("\n");
+  const b = after.split("\n");
   if (a.length + b.length > 20000) return [b.length, a.length];
   const m = new Map<string, number>();
   for (const l of a) m.set(l, (m.get(l) || 0) + 1);
@@ -333,7 +376,7 @@ export class Collector {
     const pr = this.d.prompts;
     pr.count++;
     const sample = text.length > 4000 ? text.slice(0, 4000) : text;
-    const words = text.length > 200000 ? Math.round(text.length / 6) : (text.match(/\S+/g) || []).length;
+    const words = text.length > 200000 ? Math.round(text.length / 6) : countWords(text);
     pr.words += words;
     if (words > pr.longest) pr.longest = words;
     for (const k of ["please", "thanks", "sorry", "swears", "fix", "ultrathink", "why"] as const) this.d.words[k] += count(RX[k]!, sample);
@@ -414,7 +457,14 @@ export class Collector {
   /** Turns per-session timestamps into active time (gaps over 30 min are breaks). */
   finish(): Data {
     for (const [key, t] of this.times) {
-      t.sort((a, b) => a - b);
+      let sorted = true;
+      for (let i = 1; i < t.length; i++) {
+        if (t[i] < t[i - 1]) {
+          sorted = false;
+          break;
+        }
+      }
+      if (!sorted) t.sort((a, b) => a - b);
       let active = 0;
       for (let i = 1; i < t.length; i++) {
         const gap = t[i] - t[i - 1];
@@ -452,7 +502,10 @@ export function merge(into: Data, from: Data): Data {
         if (typeof v[0] === "number" || v.length === 0) {
           a[k] ??= Array(v.length).fill(0);
           for (let i = 0; i < v.length; i++) a[k][i] = (a[k][i] || 0) + v[i];
-        } else a[k] = [...(a[k] || []), ...v];
+        } else {
+          if (!a[k]) a[k] = [...v];
+          else a[k].push(...v);
+        }
       } else if (v && typeof v === "object") sumObj((a[k] ??= {}), v);
     }
   };

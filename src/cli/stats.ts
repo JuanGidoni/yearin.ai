@@ -11,11 +11,22 @@ const top = <T,>(o: Record<string, number>, n: number, map: (k: string, v: numbe
     .map(([k, v]) => map(k, v));
 
 export function buildStats(d: Data, year: number, names: Record<string, string>, collectMs: number): Stats {
+  const sessions = Object.values(d.sessions);
+  const sessionsByAgent: Record<string, number> = {};
+  for (const s of sessions) sessionsByAgent[s.agent] = (sessionsByAgent[s.agent] || 0) + 1;
   const agents = Object.entries(d.agents)
-    .map(([id, a]) => {
-      const sessions = Object.values(d.sessions).filter((s) => s.agent === id).length;
-      return { id, name: names[id] || id, tokens: totalTokens(a.usage), cost: a.cost, prompts: a.prompts, sessions, messages: a.messages, toolCalls: a.toolCalls, first: a.first, last: a.last };
-    })
+    .map(([id, a]) => ({
+      id,
+      name: names[id] || id,
+      tokens: totalTokens(a.usage),
+      cost: a.cost,
+      prompts: a.prompts,
+      sessions: sessionsByAgent[id] || 0,
+      messages: a.messages,
+      toolCalls: a.toolCalls,
+      first: a.first,
+      last: a.last,
+    }))
     .filter((a) => a.tokens > 0 || a.prompts > 0 || a.messages > 0)
     .sort((a, b) => b.tokens - a.tokens || b.prompts - a.prompts);
 
@@ -81,7 +92,6 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
   const weekend = (d.weekdays[0] + d.weekdays[6]) / wdTotal;
   const favoriteWeekday = d.weekdays.indexOf(Math.max(...d.weekdays));
 
-  const sessions = Object.values(d.sessions);
   const longestSession = sessions.reduce<(typeof sessions)[number] | null>((b, s) => (!b || s.active > b.active ? s : b), null);
   const activeMs = sessions.reduce((a, s) => a + s.active, 0);
   const withPrompts = sessions.filter((s) => s.prompts > 0);

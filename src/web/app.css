@@ -6,9 +6,27 @@
 @font-face {
   font-family: "Geist";
   src: url(/fonts/Geist-Variable.woff2) format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 560;
   font-display: swap;
 }
+/* metric-matched fallbacks: text keeps its size and line breaks while the real fonts arrive */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
+  size-adjust: 109.06%;
+  ascent-override: 92.15%;
+  descent-override: 27.05%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist Pixel Fallback";
+  src: local("Courier New"), local("Courier");
+  size-adjust: 87.7%;
+  ascent-override: 114.6%;
+  descent-override: 33.64%;
+  line-gap-override: 0%;
+}
+
 :root {
   --bg: #000;
   --fg: #fff;
@@ -29,12 +47,13 @@ body {
   color: var(--fg);
 }
 body {
-  font: 400 15px/1.5 Geist, ui-sans-serif, system-ui, sans-serif;
+  font: 400 15px/1.5 Geist, "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
   font-feature-settings: "tnum" 1;
 }
 .px {
-  font-family: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
+  font-family: "Geist Pixel", "Geist Pixel Fallback", ui-monospace, monospace;
   font-weight: 400;
   letter-spacing: 0;
 }
@@ -301,7 +320,7 @@ main {
 
 /* ── stats column ─────────────────────────────────────────── */
 .hero h1 {
-  font: 400 clamp(40px, 6vw, 72px) / 1 "Geist Pixel", monospace;
+  font: 400 clamp(40px, 6vw, 72px) / 1 "Geist Pixel", "Geist Pixel Fallback", monospace;
   margin: 8px 0 28px;
 }
 .persona {
@@ -311,14 +330,14 @@ main {
   padding: 18px 0 28px;
 }
 .persona canvas {
-  width: 66px;
+  width: 64px;
   height: auto;
   image-rendering: pixelated;
   flex: none;
 }
 .persona b {
   display: block;
-  font: 400 28px/1.1 "Geist Pixel", monospace;
+  font: 400 28px/1.1 "Geist Pixel", "Geist Pixel Fallback", monospace;
 }
 .persona p {
   margin: 4px 0 0;
@@ -346,7 +365,7 @@ main {
 }
 .kpi b {
   display: block;
-  font: 400 34px/1.15 "Geist Pixel", monospace;
+  font: 400 34px/1.15 "Geist Pixel", "Geist Pixel Fallback", monospace;
   margin-top: 4px;
   white-space: nowrap;
 }
@@ -430,7 +449,7 @@ main {
   align-items: baseline;
 }
 .row .v {
-  font: 400 17px "Geist Pixel", monospace;
+  font: 400 17px "Geist Pixel", "Geist Pixel Fallback", monospace;
   text-align: right;
 }
 .row .track {
@@ -466,7 +485,7 @@ main {
   gap: 8px;
 }
 .chip b {
-  font: 400 13px "Geist Pixel", monospace;
+  font: 400 13px "Geist Pixel", "Geist Pixel Fallback", monospace;
   color: var(--dim);
 }
 .habits {
@@ -524,7 +543,7 @@ main {
   display: inline-grid;
   place-items: center;
   border: 1px solid #444;
-  font: 400 11px/1 "Geist Pixel", monospace;
+  font: 400 11px/1 "Geist Pixel", "Geist Pixel Fallback", monospace;
   vertical-align: -2px;
 }
 .acc {
@@ -554,7 +573,7 @@ main {
   display: grid;
   place-items: center;
   height: 38px;
-  font: 400 14px "Geist Pixel", monospace;
+  font: 400 14px "Geist Pixel", "Geist Pixel Fallback", monospace;
   color: var(--dim);
 }
 .seg label + label span {
@@ -567,4 +586,30 @@ main {
 .seg input:focus-visible + span {
   outline: 1px solid #fff;
   outline-offset: -3px;
+}
+.world {
+  border: 1px solid var(--line);
+  padding: 16px 16px 14px;
+  margin: 0 0 24px;
+  display: grid;
+  gap: 2px 12px;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+}
+.world-title {
+  font-size: 20px;
+  color: var(--accent);
+}
+.world-sub {
+  color: var(--mute);
+  font-size: 13px;
+}
+.world .chips {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+}
+.world .chip b {
+  color: #fff;
+  font-size: 14px;
 }

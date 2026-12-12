@@ -10,7 +10,7 @@ One command reads the history your coding agents already keep on disk, prints a 
 
 Your history is read on your machine and never uploaded. The page is served on `localhost` and your browser encodes the video with WebCodecs.
 
-At the start, vibed asks two things: which of the detected agents to include, and whether to compare your year with everyone. Only if you say yes, anonymous numbers go to the vibed API and you get your worldwide rank (in the terminal, the page and the video). `--no-share` never sends anything; non-interactive runs (`--json`, CI) don't share unless you pass `--share`. Requires Node 18+ (Node 22.5+ to also read agents that store their history in SQLite: OpenCode, Kilo, Goose, Cursor).
+At the start, vibed asks two things: which of the detected agents to include, and whether to compare your year with everyone. Only if you say yes, anonymous numbers go to the vibed API and you get your worldwide rank (in the terminal, the page and the video). `--no-share` never sends anything; non-interactive runs (`--json`, CI) don't share unless you pass `--share`. Requires Node 24+.
 
 ## Options
 
@@ -42,7 +42,7 @@ At the start, vibed asks two things: which of the detected agents to include, an
 | Goose | `sessions.db` |
 | Cline · Roo Code · Kilo Code | VS Code-family `globalStorage/*/tasks/*/ui_messages.json`, `~/.cline/data/tasks` |
 
-SQLite stores need Node 22.5+ (`node:sqlite`); on older Node those agents are skipped.
+SQLite stores use the built-in `node:sqlite` module.
 
 **Claude Code deletes transcripts after 30 days** by default. vibed fills the older months from `history.jsonl` (every prompt) and `stats-cache.json` (what `/stats` computed). To keep everything for next year's recap, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
 
@@ -83,7 +83,7 @@ bun run prices       # refresh the embedded model prices before a release
 bun run logos        # regenerate the brand marks (LobeHub Icons, MIT)
 ```
 
-- `src/cli/`: the CLI (Node ≥ 18.17, bundled to one file). Log files are parsed in worker threads; providers live in `src/cli/providers/`.
+- `src/cli/`: the CLI (Node ≥ 24, bundled to one file). Log files are parsed in worker threads; providers live in `src/cli/providers/`.
 - `src/video/`: the video. `render.ts` draws any frame from `(stats, options, time)` on a 1080×1920 canvas, `music.ts` synthesizes the soundtrack with Web Audio, `export.ts` encodes MP4 with WebCodecs + mediabunny (loaded only when exporting).
 - `src/web/`: the local page the CLI serves. `site/`: the landing page (static, deploy `site/dist/` anywhere).
 

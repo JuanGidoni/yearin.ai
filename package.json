@@ -34,7 +34,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
-    "node": ">=18.17"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "build": "bun scripts/build.ts",

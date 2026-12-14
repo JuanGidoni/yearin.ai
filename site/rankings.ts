@@ -1,8 +1,9 @@
 import { grid, regions } from "./world.ts";
+import { MAP_CELL, MAP_HEIGHT, MAP_WIDTH, agentName as name, agentOptions, metricOptions, option, yearOptions } from "./rankings-options.ts";
 import { compact, countryName, int, escHTML as esc } from "../src/shared/format.ts";
-import { AGENT_IDS, PUBLIC_AGENTS } from "../src/shared/known.ts";
+import { AGENT_IDS } from "../src/shared/known.ts";
 import { ARCHETYPE_RULES } from "../src/shared/archetypes.ts";
-import { METRICS, metrics, relative, habits, score, type Metric } from "../src/shared/rankings.ts";
+import { METRICS, relative, habits, score, type Metric } from "../src/shared/rankings.ts";
 
 type Cell = { id:string; people:number; total:number; median:number; mean:number; peak:number };
 export type Board = {
@@ -16,14 +17,13 @@ const $ = (id:string) => document.getElementById(id)!;
 const select = (id:string) => $(id) as HTMLSelectElement;
 const year = select("year"), region = select("region"), metric = select("metric"), order = select("order"), agent = select("agent");
 const params = new URLSearchParams(location.search);
-const option = (id:string,label:string) => `<option value="${esc(id)}">${esc(label)}</option>`;
-const name = (id:string) => PUBLIC_AGENTS.get(id) ?? "Other";
 const share = (v:number,n:number) => n ? +(100*v/n).toFixed(1)+"%" : "—";
 const now = new Date().getFullYear();
-for(let i=now;i>=2024;i--) year.add(new Option(String(i),String(i)));
+// the build already wrote these options into the page; written again in case the year turned since
+year.innerHTML = yearOptions(now);
 if (Array.from(year.options).some(o=>o.value===params.get("year"))) year.value = params.get("year")!;
-metric.innerHTML = metrics.map(m=>option(m,METRICS[m][0])).join("");
-agent.innerHTML = option("","All agents")+AGENT_IDS.map(id=>option(id,name(id))).join("");
+metric.innerHTML = metricOptions();
+agent.innerHTML = agentOptions();
 if (Object.hasOwn(METRICS,params.get("metric") ?? "")) metric.value = params.get("metric")!;
 let country = /^[A-Z]{2}$/.test(params.get("country") ?? "") ? params.get("country")! : "";
 let demo = params.get("sample")==="1", tab="people", view="people";
@@ -33,15 +33,15 @@ const colors = ["#c2f542","#b99aff","#ff926c","#46deff","#ff82c6","#f6d364","#88
 const tint = (id:string) => colors[AGENT_IDS.indexOf(id)] || "#34343c";
 const canvas = document.querySelector("canvas")!, c = canvas.getContext("2d")!;
 const w = grid[0].length, h = grid.length;
-canvas.width=w*6;
-canvas.height=h*6;
+canvas.width=MAP_WIDTH;
+canvas.height=MAP_HEIGHT;
 const cells = grid.map(row=>Array.from(row,ch=>regions[ch.charCodeAt(0)-256] || ""));
 function map(hover="") {
   c.clearRect(0,0,canvas.width,canvas.height);
   cells.forEach((row,y)=>row.forEach((id,x)=>{
     if (!id) return;
     c.fillStyle = id===hover || id===country ? "#fff" : tint(data?.winners[id]);
-    c.fillRect(x*6,y*6,5,5);
+    c.fillRect(x*MAP_CELL,y*MAP_CELL,MAP_CELL-1,MAP_CELL-1);
   }));
   const id = hover || country;
   $("hint").textContent = id ? countryName(id)+" · "+(data?.winners[id] ? name(data.winners[id]) : "Waiting for more participants") : "Select a country on the map to explore its rankings.";

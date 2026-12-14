@@ -24,11 +24,12 @@ section { border:1px solid var(--edge); background:#0d0d10; padding:24px; min-wi
 h2 { margin:0 0 20px; font-size:28px; }
 #map { background:radial-gradient(ellipse at center,#141422,transparent 70%),#0a0a0e; display:flex; flex-direction:column; }
 canvas { display:block; width:100%; margin:auto; image-rendering:pixelated; }
-#legend { margin-top:22px; font-size:13px; }
+/* one scrolling line, however many agents lead somewhere */
+#legend { margin-top:22px; font-size:13px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; min-height:19px; white-space:nowrap; }
 #legend i { width:9px; height:9px; display:inline-block; margin-right:6px; }
 #hint,small,footer,#description,.row small,.empty { color:var(--muted); font-size:14px; }
 #hint, #basis { margin-top:14px; display:block; }
-#battle { margin-top:14px; max-height:255px; overflow:auto; }
+#battle { margin-top:14px; height:255px; overflow:auto; }
 .row { min-height:52px; border-top:1px solid #25252a; padding:9px 0; gap:10px; }
 .row:first-child { border:0; }
 .row .name { flex:1; min-width:0; }
@@ -38,23 +39,36 @@ strong { font-size:22px; white-space:nowrap; }
 .bar { height:4px; background:#292930; margin-top:7px; }
 .bar i { display:block; height:100%; }
 .boards { margin:14px 0; }
-#list { max-height:560px; overflow:auto; }
+#list { height:560px; overflow:auto; }
 #list .row { padding-right:8px; }
 #list button { padding:0; background:none; border:none; text-align:left; font-size:inherit; }
 #list button:hover { color:var(--lime); }
 .empty { padding:30px 0; }
+/* Data fills these boxes after the first paint, and again on every filter change: each keeps one size
+   from the start (fixed or reserved), so nothing below them moves when the numbers arrive. */
+#region { width:11em; }
+/* the other selects at their width in Geist, so the font's arrival does not resize them either */
+#year { width:82px; } #metric { width:164px; } #agent { width:129px; } #order { width:96px; }
+#sample { min-width:7.7em; }
+#description, #basis { min-height:1.45em; }
+/* the reserve sits above a short description, so the text stays next to its list */
+#description { display:flex; align-items:flex-end; }
+@media(max-width:1100px) { #basis { min-height:2.9em; } }
 footer { padding:15px 0 42px; }
 @media(max-width:900px) {
   .arena { grid-template-columns:1fr; }
+  #description { min-height:2.9em; }
   .heading { gap:14px; }
-  #battle { max-height:none; }
 }
 @media(max-width:600px) {
   body { padding:0 12px; font-size:14px; }
   section { padding:16px; }
   button,select { padding:9px 8px; font-size:13px; }
   #region { max-width:42vw; }
-  #status { gap:6px; margin-top:14px; }
+  #year { width:71px; } #metric { width:148px; } #agent { width:115px; } #order { width:84px; }
+  #hint { min-height:2.9em; }
+  #description { min-height:4.35em; }
+  #status { gap:6px; margin-top:14px; min-height:53px; }
   .row { gap:6px; }
   strong { font-size:19px; }
   .row .num { width:26px; font-size:16px; }

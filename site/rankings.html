@@ -16,7 +16,7 @@
     <div class="heading">
       <h1 class="px">AI rankings<span>.</span></h1>
       <div class="filters">
-        <select aria-label="Year" id="year"></select>
+        <select aria-label="Year" id="year"><!--YEARS--></select>
         <select aria-label="Country" id="region"><option value="">Worldwide</option></select>
         <button id="sample" aria-pressed="false">Sample data</button>
       </div>
@@ -25,7 +25,7 @@
     <div class="arena">
       <section id="map">
         <h2>Leading agent by country</h2>
-        <canvas aria-label="World map by agent adoption. Use the country selector to explore the same data."></canvas>
+        <canvas width="%MAP_WIDTH%" height="%MAP_HEIGHT%" aria-label="World map by agent adoption. Use the country selector to explore the same data."></canvas>
         <div id="legend"></div>
         <div id="hint">Select a country on the map to explore its rankings.</div>
       </section>
@@ -48,8 +48,8 @@
           <button data-key="titles">AI personality</button>
         </nav>
         <div class="filters">
-          <select aria-label="Ranking category" id="metric"></select>
-          <select aria-label="Agent in country comparison" id="agent" hidden></select>
+          <select aria-label="Ranking category" id="metric"><!--METRICS--></select>
+          <select aria-label="Agent in country comparison" id="agent" hidden><!--AGENTS--></select>
           <select aria-label="Country comparison" id="order" hidden></select>
         </div>
       </div>

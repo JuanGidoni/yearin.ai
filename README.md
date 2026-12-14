@@ -14,6 +14,13 @@ npx yearin.ai
 
 Requires Node.js 24+. Works with Claude Code, Codex, Grok Build (Cursor), Copilot CLI, Gemini CLI, Qwen Code, OpenCode, Kilo, Amp, Droid, Kimi Code, Pi, OpenClaw, Goose, Cline and Roo Code.
 
+**Windows:** if `npx yearin.ai` asks which app should open a `.ai` file, or `pnpm dlx yearin.ai` fails with `os error 193`, add `.cmd` to the command name:
+
+```sh
+npx --package=yearin.ai -- yearin.ai.cmd
+pnpm --package=yearin.ai dlx yearin.ai.cmd
+```
+
 > **Claude Code deletes transcripts after 30 days.** Raise `cleanupPeriodDays` in `~/.claude/settings.json` to keep the whole year.
 
 ## Privacy

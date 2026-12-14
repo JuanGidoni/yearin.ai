@@ -77,10 +77,7 @@ function assistant(o: any, c: Collector, st: State, project: string, sidechainFi
     } else if (out > prev) {
       // streamed duplicates: only add the extra output tokens
       st.seen.set(key, out);
-      c.usage("claude", model, t, { ...emptyUsage(), output: out - prev }, { session: o.sessionId, project, sidechain: true });
-      c.d.agents.claude.messages--;
-      c.d.models[model].messages--;
-      c.d.days[dayKey(t)].messages--;
+      c.usage("claude", model, t, { ...emptyUsage(), output: out - prev }, { session: o.sessionId, project, sidechain: true, countMessage: false });
     }
   }
   const content = msg.content;
@@ -163,7 +160,13 @@ export const claude: Provider = {
           const sum = m ? (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cacheReadInputTokens || 0) + (m.cacheCreationInputTokens || 0) : 0;
           if (!sum) return { ...emptyUsage(), input: total };
           const f = total / sum;
-          return { input: m.inputTokens * f, output: m.outputTokens * f, cacheRead: m.cacheReadInputTokens * f, cacheWrite: m.cacheCreationInputTokens * f, reasoning: 0 };
+          return {
+            input: (m.inputTokens || 0) * f,
+            output: (m.outputTokens || 0) * f,
+            cacheRead: (m.cacheReadInputTokens || 0) * f,
+            cacheWrite: (m.cacheCreationInputTokens || 0) * f,
+            reasoning: 0,
+          };
         };
         let firstDaily = "9999";
         for (const e of sc.dailyModelTokens) {

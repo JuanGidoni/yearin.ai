@@ -74,21 +74,27 @@ export interface Data {
 
 export const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 });
 export const totalTokens = (u: Usage) => u.input + u.output + u.cacheRead + u.cacheWrite;
+const dict = <T,>(): Record<string, T> => Object.create(null);
+const UNSAFE_KEY = new Set(["__proto__", "constructor", "prototype"]);
+const safeKey = (k: string) => !!k && !UNSAFE_KEY.has(k);
+const inc = (m: Record<string, number>, k: string, n = 1) => {
+  if (safeKey(k)) m[k] = (m[k] || 0) + n;
+};
 
 export function emptyData(): Data {
   return {
-    agents: {},
-    models: {},
-    days: {},
+    agents: dict(),
+    models: dict(),
+    days: dict(),
     hours: Array(24).fill(0),
     weekdays: Array(7).fill(0),
-    sessions: {},
-    projects: {},
-    tools: {},
-    commands: {},
-    languages: {},
-    slash: {},
-    shortPrompts: {},
+    sessions: dict(),
+    projects: dict(),
+    tools: dict(),
+    commands: dict(),
+    languages: dict(),
+    slash: dict(),
+    shortPrompts: dict(),
     words: Object.fromEntries(WORDS.map((w) => [w, 0])) as Record<WordKey, number>,
     lines: { added: 0, removed: 0 },
     prompts: { count: 0, words: 0, longest: 0 },
@@ -122,6 +128,7 @@ const RX: Partial<Record<WordKey, RegExp>> = {
   ultrathink: /\bultrathink\b/gi,
   why: /\b(why|por qu[eé]|pourquoi|warum|perché|porque)\b/gi,
 };
+const COUNT_WORDS = ["please", "thanks", "sorry", "swears", "fix", "ultrathink", "why"] as const;
 const ABSOLUTELY = /you['’]re (?:absolutely|totally|completely) right|you are (?:absolutely|totally|completely) right|tienes (?:toda la )?raz[oó]n|tienes absolutamente raz[oó]n|vous avez (?:tout à fait |entièrement )?raison|du hast (?:völlig |absolut )?recht|hai (?:assolutamente )?ragione|você tem (?:toda a )?razão/gi;
 
 const count = (rx: RegExp, s: string) => {
@@ -131,7 +138,7 @@ const count = (rx: RegExp, s: string) => {
   return n;
 };
 
-const HOME = process.env.VIBED_HOME || homedir();
+const HOME = process.env.YEARIN_AI_HOME || homedir();
 const HOME_NORM = HOME.replace(/\\/g, "/");
 export function projectKey(cwd: string | undefined | null) {
   if (!cwd) return "";
@@ -283,15 +290,16 @@ export class Collector {
     return (this.d.days[dayKey(ts)] ??= { prompts: 0, messages: 0, tokens: 0, cost: 0 });
   }
   private project(key: string, agent: string, ts: number): ProjectData | undefined {
-    if (!key) return;
-    const p = (this.d.projects[key] ??= { prompts: 0, tokens: 0, messages: 0, last: 0, agents: {} });
-    p.agents[agent] = (p.agents[agent] || 0) + 1;
+    if (!safeKey(key)) return;
+    const p = (this.d.projects[key] ??= { prompts: 0, tokens: 0, messages: 0, last: 0, agents: dict() });
+    inc(p.agents, agent);
     if (ts > p.last) p.last = ts;
     return p;
   }
   session(agent: string, id: string | undefined, ts: number, project?: string, track = true): SessionData | undefined {
-    if (!id) return;
+    if (!id || !this.in(ts)) return;
     const key = agent + ":" + id;
+    if (!safeKey(key)) return;
     const s = (this.d.sessions[key] ??= { agent, start: ts, end: ts, active: 0, prompts: 0, tokens: 0, project: project || "" });
     if (ts < s.start) s.start = ts;
     if (ts > s.end) s.end = ts;
@@ -308,25 +316,26 @@ export class Collector {
     if (ts > a.last) a.last = ts;
   }
 
-  usage(agent: string, model: string, ts: number, u: Usage, o: { cost?: number; session?: string; project?: string; sidechain?: boolean } = {}) {
-    if (!this.in(ts)) return;
+  usage(agent: string, model: string, ts: number, u: Usage, o: { cost?: number; session?: string; project?: string; sidechain?: boolean; countMessage?: boolean } = {}) {
+    if (!this.in(ts) || !safeKey(agent)) return;
     const tokens = totalTokens(u);
-    const cost = o.cost && o.cost > 0 ? o.cost : costOf(model, u);
+    const cost = typeof o.cost === "number" && Number.isFinite(o.cost) && o.cost > 0 ? o.cost : costOf(model, u);
+    const incMsg = o.countMessage !== false ? 1 : 0;
     const a = this.agent(agent);
-    a.messages++;
+    a.messages += incMsg;
     addUsage(a.usage, u);
     a.cost += cost;
     this.touch(a, ts);
-    if (model) {
+    if (model && safeKey(model)) {
       const m = (this.d.models[model] ??= { usage: emptyUsage(), cost: 0, messages: 0, first: Infinity, last: 0, agent });
-      m.messages++;
+      m.messages += incMsg;
       addUsage(m.usage, u);
       m.cost += cost;
       if (ts < m.first) m.first = ts;
       if (ts > m.last) m.last = ts;
     }
     const d = this.day(ts);
-    d.messages++;
+    d.messages += incMsg;
     d.tokens += tokens;
     d.cost += cost;
     const s = this.session(agent, o.session, ts, o.project, !o.sidechain);
@@ -334,25 +343,27 @@ export class Collector {
     const p = this.project(o.project || s?.project || "", agent, ts);
     if (p) {
       p.tokens += tokens;
-      p.messages++;
+      p.messages += incMsg;
     }
   }
 
   /** Usage known only per day (aggregated caches): no session, no hour. */
   dailyUsage(agent: string, model: string, day: string | null, ts: number, u: Usage) {
-    if (!this.in(ts)) return;
+    if (!this.in(ts) || !safeKey(agent)) return;
     const tokens = totalTokens(u);
     const cost = costOf(model, u);
     const a = this.agent(agent);
     addUsage(a.usage, u);
     a.cost += cost;
     this.touch(a, ts);
-    const m = (this.d.models[model] ??= { usage: emptyUsage(), cost: 0, messages: 0, first: Infinity, last: 0, agent });
-    addUsage(m.usage, u);
-    m.cost += cost;
-    if (ts < m.first) m.first = ts;
-    if (ts > m.last) m.last = ts;
-    if (!day) return;
+    if (model && safeKey(model)) {
+      const m = (this.d.models[model] ??= { usage: emptyUsage(), cost: 0, messages: 0, first: Infinity, last: 0, agent });
+      addUsage(m.usage, u);
+      m.cost += cost;
+      if (ts < m.first) m.first = ts;
+      if (ts > m.last) m.last = ts;
+    }
+    if (!day || !safeKey(day)) return;
     const d = (this.d.days[day] ??= { prompts: 0, messages: 0, tokens: 0, cost: 0 });
     d.tokens += tokens;
     d.cost += cost;
@@ -379,18 +390,18 @@ export class Collector {
     const words = text.length > 200000 ? Math.round(text.length / 6) : countWords(text);
     pr.words += words;
     if (words > pr.longest) pr.longest = words;
-    for (const k of ["please", "thanks", "sorry", "swears", "fix", "ultrathink", "why"] as const) this.d.words[k] += count(RX[k]!, sample);
+    for (const k of COUNT_WORDS) this.d.words[k] += count(RX[k]!, sample);
     if (RX.continue!.test(sample)) this.d.words.continue++;
     if (text.length <= 24 && !text.includes("\n")) {
       const k = text.toLowerCase().replace(/[.!¡¿?\s]+$/g, "");
-      if (k) this.d.shortPrompts[k] = (this.d.shortPrompts[k] || 0) + 1;
+      if (k) inc(this.d.shortPrompts, k);
     }
   }
 
   slash(cmd: string, ts: number) {
     if (!this.in(ts)) return;
     const name = cmd.trim().split(/\s/)[0];
-    if (/^\/[\w:-]{1,32}$/.test(name)) this.d.slash[name] = (this.d.slash[name] || 0) + 1;
+    if (/^\/[\w:-]{1,32}$/.test(name)) inc(this.d.slash, name);
   }
 
   assistantText(text: string, ts: number) {
@@ -407,20 +418,20 @@ export class Collector {
     if (!this.in(ts) || !name) return;
     const fam = toolFamily(name);
     if (!fam) return;
-    this.d.tools[fam] = (this.d.tools[fam] || 0) + 1;
+    inc(this.d.tools, fam);
     this.agent(agent).toolCalls++;
     if (!input || typeof input !== "object") return;
-    const cmd = input.command ?? input.cmd ?? input.commandLine;
+    const cmd = input.command ?? input.cmd ?? input.commandLine ?? input.CommandLine;
     if (fam === "Shell" && cmd) {
       const str = Array.isArray(cmd) ? (cmd[0] === "bash" || cmd[0] === "zsh" || cmd[0] === "sh" ? cmd.slice(2).join(" ") : cmd.join(" ")) : String(cmd);
       if (str.includes("*** Begin Patch")) {
         const [a, r, files] = patchLines(str);
         this.lines(a, r, ts);
         for (const f of files) this.lang(f);
-      } else for (const c of commandsOf(str)) this.d.commands[c] = (this.d.commands[c] || 0) + 1;
+      } else for (const c of commandsOf(str)) inc(this.d.commands, c);
       return;
     }
-    const file = input.file_path ?? input.filePath ?? input.path ?? input.target_file ?? input.file ?? input.notebook_path;
+    const file = input.file_path ?? input.filePath ?? input.path ?? input.Path ?? input.target_file ?? input.file ?? input.notebook_path;
     if (fam === "Edit" || fam === "Write") {
       if (typeof file === "string") this.lang(file);
       if (typeof input.patch === "string" || typeof input.input === "string" || typeof input.diff === "string") {
@@ -433,8 +444,8 @@ export class Collector {
           this.lines(a, r, ts);
         }
       } else {
-        const before = input.old_string ?? input.oldString ?? input.old_str ?? input.oldText ?? input.search ?? "";
-        const after = input.new_string ?? input.newString ?? input.new_str ?? input.newText ?? input.replace ?? input.content ?? input.file_text ?? input.text ?? input.contents ?? "";
+        const before = input.old_string ?? input.oldString ?? input.old_str ?? input.oldText ?? input.search ?? input.Target ?? "";
+        const after = input.new_string ?? input.newString ?? input.new_str ?? input.newText ?? input.replace ?? input.Replacement ?? input.content ?? input.Content ?? input.file_text ?? input.text ?? input.contents ?? "";
         if (typeof before === "string" && typeof after === "string" && (before || after)) {
           const [a, r] = diffLines(before, after);
           this.lines(a, r, ts);
@@ -450,8 +461,8 @@ export class Collector {
 
   lines(added: number, removed: number, ts?: number) {
     if (ts !== undefined && !this.in(ts)) return;
-    this.d.lines.added += added;
-    this.d.lines.removed += removed;
+    if (Number.isFinite(added) && added > 0) this.d.lines.added += added;
+    if (Number.isFinite(removed) && removed > 0) this.d.lines.removed += removed;
   }
 
   /** Turns per-session timestamps into active time (gaps over 30 min are breaks). */
@@ -488,7 +499,8 @@ export function addUsage(a: Usage, b: Usage) {
 /** Deep-merges collector outputs coming from worker threads. */
 export function merge(into: Data, from: Data): Data {
   const sumObj = (a: any, b: any) => {
-    for (const k in b) {
+    for (const k of Object.keys(b)) {
+      if (UNSAFE_KEY.has(k)) continue;
       const v = b[k];
       if (v === null || v === undefined) continue; // Infinity round-trips through JSON as null
       if (typeof v === "number") {
@@ -506,7 +518,7 @@ export function merge(into: Data, from: Data): Data {
           if (!a[k]) a[k] = [...v];
           else a[k].push(...v);
         }
-      } else if (v && typeof v === "object") sumObj((a[k] ??= {}), v);
+      } else if (v && typeof v === "object") sumObj((a[k] ??= dict()), v);
     }
   };
   sumObj(into, from);

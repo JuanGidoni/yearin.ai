@@ -7,9 +7,9 @@ import type { Provider } from "./providers/types.ts";
 import { claude } from "./providers/claude.ts";
 import { codex } from "./providers/codex.ts";
 import { opencode, kilo } from "./providers/opencode.ts";
-import { amp, cline, copilot, cursor, droid, gemini, goose, kiloExt, kimi, openclaw, pi, qwen, roo } from "./providers/more.ts";
+import { amp, antigravity, cline, copilot, cursor, droid, gemini, goose, grok, junie, kiloExt, kimi, openclaw, pi, qwen, roo } from "./providers/more.ts";
 
-export const PROVIDERS: Provider[] = [claude, codex, gemini, opencode, copilot, cursor, amp, droid, qwen, kimi, pi, goose, cline, roo, kilo, kiloExt, openclaw];
+export const PROVIDERS: Provider[] = [claude, codex, antigravity, gemini, opencode, copilot, cursor, junie, grok, amp, droid, qwen, kimi, pi, goose, cline, roo, kilo, kiloExt, openclaw];
 export const AGENT_NAMES: Record<string, string> = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name]));
 const byId = new Map(PROVIDERS.map((p) => [p.id, p]));
 
@@ -87,7 +87,7 @@ export interface CollectInfo {
   cached: number;
 }
 
-const DEBUG = !!process.env.VIBED_DEBUG;
+const DEBUG = !!process.env.YEARIN_AI_DEBUG;
 const mark = (label: string, t0: number) => DEBUG && console.error(`  ${label.padEnd(22)} ${(performance.now() - t0).toFixed(0)}ms`);
 
 export async function collect(from: number, to: number, workerURL: URL | null, cache: FileCache | null = null, opts: CollectOptions = {}): Promise<{ data: Data; info: CollectInfo }> {
@@ -127,7 +127,7 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
   };
   opts.onProgress?.(0, bytes);
   const cores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
-  const max = Number(process.env.VIBED_WORKERS) || 8;
+  const max = Number(process.env.YEARIN_AI_WORKERS) || 8;
   const n = workerURL && bytes > 48e6 ? Math.max(1, Math.min(cores - 1, max, groups.size)) : 0;
 
   const jobs: Promise<void>[] = [];
@@ -147,19 +147,28 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
       jobs.push(
         new Promise<void>((resolve) => {
           // a small young generation keeps each worker's heap tight: it only holds counters between lines
-          const young = Number(process.env.VIBED_YOUNG) || 4;
-          const w = new Worker(workerURL!, { workerData: { vibed: true, files, from, to }, ...(young ? { resourceLimits: { maxYoungGenerationSizeMb: young } } : {}) });
+          const young = Number(process.env.YEARIN_AI_YOUNG) || 4;
+          const w = new Worker(workerURL!, { workerData: { yearin: true, files, from, to }, ...(young ? { resourceLimits: { maxYoungGenerationSizeMb: young } } : {}) });
           const t0 = performance.now();
+          let settled = false;
+          const fallback = () => {
+            if (settled) return;
+            settled = true;
+            take(parseFiles(files, from, to, progress));
+            resolve();
+          };
           w.on("message", (m: { progress?: number; results?: [string, Data][] }) => {
             if (m.progress) return progress(m.progress);
+            if (settled) return;
+            settled = true;
             mark(`worker ${(bin.size / 1e6).toFixed(0)}MB`, t0);
             take(m.results || []);
             resolve();
             w.terminate();
           });
-          w.once("error", () => {
-            take(parseFiles(files, from, to, progress));
-            resolve();
+          w.once("error", fallback);
+          w.once("exit", (code) => {
+            if (code !== 0) fallback();
           });
         }),
       );

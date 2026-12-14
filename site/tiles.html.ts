@@ -7,7 +7,7 @@ import { COLOR_LOGOS } from "./logos.gen.ts";
 export const TILES: [string, string, number, number, number, number, string][] = [
   ["claudecode", "", 9, 30, 132, 1, "violet"],
   ["opencode", "#ffffff", 27, 8, 90, 0.6, "rose"],
-  ["gemini", "", 73, 8, 90, 0.6, "amber"],
+  ["antigravity", "", 73, 8, 90, 0.6, "amber"],
   ["codex", "", 91, 30, 132, 1, "lime"],
   ["cursor", "#ffffff", 18, 76, 102, 0.8, "teal"],
   ["githubcopilot", "#ffffff", 82, 76, 102, 0.8, "ember"],
@@ -15,7 +15,7 @@ export const TILES: [string, string, number, number, number, number, string][] =
 
 const EXTRUDE = 7;
 // the planets double as an easter egg (bugs.ts): each one launches its agent
-const NAMES: Record<string, string> = { claudecode: "Claude Code", opencode: "OpenCode", gemini: "Gemini CLI", codex: "Codex", cursor: "Cursor", githubcopilot: "Copilot" };
+const NAMES: Record<string, string> = { claudecode: "Claude Code", opencode: "OpenCode", antigravity: "Antigravity", codex: "Codex", cursor: "Grok Build", githubcopilot: "Copilot" };
 
 export function tilesHTML() {
   // one <symbol> per logo; the extrusion copies are just <use> references

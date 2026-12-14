@@ -160,11 +160,11 @@ export async function exportMP4(tl: Timeline, music: AudioBuffer | null, onProgr
       last = e;
       onProgress(0);
       if (e instanceof AudioFailure && audio && music) {
-        console.warn(`vibed: the ${audio} audio encoder failed, trying another`, e);
+        console.warn(`yearin.ai: the ${audio} audio encoder failed, trying another`, e);
         skipped.push(audio);
         audio = await audioCodec(music, skipped);
       } else {
-        console.warn(`vibed: ${setups[k].config.codec} (${setups[k].config.hardwareAcceleration}) failed, trying the next encoder`, e);
+        console.warn(`yearin.ai: ${setups[k].config.codec} (${setups[k].config.hardwareAcceleration}) failed, trying the next encoder`, e);
         k++;
       }
     }

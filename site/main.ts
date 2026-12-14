@@ -1,6 +1,7 @@
 // Landing page: copy button right away; hero tiles after first paint; below-the-fold sections load as you approach them.
 const copy = document.getElementById("copy") as HTMLButtonElement;
 const cmd = document.getElementById("cmd")!;
+const command = document.getElementById("cmd-text")!;
 let fx: Promise<typeof import("./celebrate.ts")> | null = null;
 const warmFx = () => (fx ??= import("./celebrate.ts"));
 copy.addEventListener("pointerenter", warmFx, { once: true, passive: true });
@@ -9,11 +10,11 @@ let reset = 0;
 copy.addEventListener("click", async () => {
   let ok = true;
   try {
-    await navigator.clipboard.writeText("npx vibed");
+    await navigator.clipboard.writeText(command.textContent.trim());
   } catch {
     ok = false;
     const r = document.createRange();
-    r.selectNodeContents(document.getElementById("cmd-text")!);
+    r.selectNodeContents(command);
     getSelection()?.removeAllRanges();
     getSelection()?.addRange(r);
   }
@@ -30,13 +31,30 @@ copy.addEventListener("click", async () => {
   }, 1900);
 });
 
+// the command in "how it works" copies too
+const npx = document.getElementById("npx");
+let npxReset = 0;
+npx?.addEventListener("click", async () => {
+  let ok = true;
+  try {
+    await navigator.clipboard.writeText("npx yearin.ai");
+  } catch {
+    ok = false;
+  }
+  const code = npx.querySelector("code")!;
+  npx.style.minWidth = `${npx.offsetWidth}px`; // "Copied!" is shorter: keep the line still
+  (await warmFx()).celebrate(code, ok ? "Copied!" : "⌘C");
+  clearTimeout(npxReset);
+  npxReset = window.setTimeout(() => (code.textContent = "npx yearin.ai"), 1600);
+});
+
 const canvas = document.getElementById("demo") as HTMLCanvasElement;
 const NAMES: Record<string, string> = { intro: "Intro", tokens: "Tokens", cost: "API value", days: "Days on", hours: "Peak hour", crew: "Your crew", craft: "Code", habits: "Habits", archetype: "Your achievements", summary: "Your card" };
 const start = async () => {
   const [{ Player }, { loadAssets }, { demoStats }] = await Promise.all([import("../src/video/player.ts"), import("../src/video/render.ts"), import("./demo.ts")]);
   const stats = demoStats();
   await loadAssets(stats, "");
-  const player = new Player(canvas, stats, { handle: "@you", showCost: true, showProject: false, music: "pixel" });
+  const player = new Player(canvas, stats, { showCost: true, showProject: false, music: "pixel" });
   player.loop = true;
   player.setMuted(true);
   const watch = document.getElementById("watch")!;
@@ -52,7 +70,7 @@ const start = async () => {
 
   // chapters that follow the video; click one to jump there
   const list = document.getElementById("chapters")!;
-  const fmt = (x: number) => `0:${String(Math.floor(x)).padStart(2, "0")}`;
+  const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
   let items: HTMLElement[] = [];
   const renderChapters = () => {
     list.innerHTML = player.tl.scenes
@@ -100,19 +118,6 @@ const start = async () => {
       player.rebuild();
       if (r.value !== "none") setSound(true);
     });
-  // handle, live: jump to the card so you see it
-  const handle = document.getElementById("demo-handle") as HTMLInputElement;
-  let timer = 0;
-  handle.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      player.opts.handle = "@" + (handle.value.trim().replace(/^@+/, "").replace(/\s+/g, "") || "you");
-      player.rebuild();
-      const card = player.tl.scenes.find((sc) => sc.id === "summary");
-      if (card) player.seek(card.start + 2.8);
-    }, 120);
-  });
-
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) return;
   // play only while visible
@@ -139,11 +144,15 @@ whenNear(document.getElementById("watch"), () => {
   start();
 });
 whenNear(document.querySelector(".band"), async () => {
+  import("./reads.ts").then(({ startReads }) => startReads());
   const { agentMark, markHTML } = await import("../src/shared/logos.ts");
   for (const li of document.querySelectorAll<HTMLElement>(".agents li[data-agent]")) {
     const slot = li.querySelector(".logo");
-    if (slot) slot.outerHTML = markHTML(agentMark(li.dataset.agent!, li.textContent!.trim()), 22);
+    if (slot) slot.outerHTML = markHTML(agentMark(li.dataset.agent!, (li.querySelector(".name") || li).textContent!.trim()), 22);
   }
+});
+whenNear(document.querySelector(".steps"), () => {
+  import("./pixels.ts").then(({ startSteps }) => startSteps());
 });
 whenNear(document.getElementById("levels"), () => {
   import("./levels.ts").then(({ startLevels }) => startLevels());

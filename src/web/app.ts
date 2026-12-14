@@ -1,5 +1,6 @@
 import type { Stats } from "../shared/types.ts";
-import { compact, int, money, pct, hour12, shortDate, duration, WEEKDAYS, MONTHS } from "../shared/format.ts";
+import { accentRamp, compact, countryName, escHTML as esc, formatTime, int, money, pct, hour12, shortDate, topPct, duration, WEEKDAYS, MONTHS } from "../shared/format.ts";
+import { buildHeatmap } from "../shared/heatmap.ts";
 import { Player } from "../video/player.ts";
 import { loadAssets, archetypeAccent, W, H, type VideoOptions } from "../video/render.ts";
 import { TRACKS, type TrackId } from "../video/music.ts";
@@ -8,50 +9,85 @@ import { iconPixels } from "../video/icons.ts";
 
 declare global {
   interface Window {
-    __VIBED__?: Stats;
+    __YEARIN_AI__?: Stats;
   }
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-let ACCENT = "#ffffff";
-const shade = (hex: string, t: number) => {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (v: number) => Math.round(20 + (v - 20) * t);
-  return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+const storeGet = (k: string, d: string) => {
+  try {
+    return localStorage.getItem("yearin.ai:" + k) ?? localStorage.getItem("vibeyear:" + k) ?? localStorage.getItem("vibed:" + k) ?? d;
+  } catch {
+    return d;
+  }
 };
-let RAMP = ["#141414", "#3d3d3d", "#6e6e6e", "#a9a9a9", "#ffffff"];
+const storeSet = (k: string, v: string) => {
+  try {
+    localStorage.setItem("yearin.ai:" + k, v);
+  } catch {}
+};
+let ACCENT = "#ffffff";
+let RAMP: readonly string[] = ["#141414", "#3d3d3d", "#6e6e6e", "#a9a9a9", "#ffffff"];
+
+const recap = document.getElementById("recap");
+const published = !!recap;
+
+function linkControls(url: string) {
+  const panel = document.createElement("div");
+  panel.className = "recap-link";
+  const label = published ? "<span>Share this recap</span>" : `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open public recap ↗</a>`;
+  panel.innerHTML = `${label}
+    <button type="button" class="copy-link" aria-live="polite">Copy link</button>
+    <button type="button" class="share-link">Share</button>`;
+  const copy = $(".copy-link", panel);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      copy.textContent = "Copied!";
+      setTimeout(() => copy.textContent = "Copy link", 2000);
+    } catch {
+      window.prompt("Copy the public link", url);
+    }
+  };
+  const share = $(".share-link", panel);
+  if (!navigator.share) share.remove();
+  else share.onclick = () => navigator.share({ title: document.title, url }).catch(() => {});
+  return panel;
+}
 
 async function boot() {
-  const s: Stats = window.__VIBED__ ?? (await (await fetch("/stats.json")).json());
+  const s: Stats = recap ? JSON.parse(recap.textContent) : window.__YEARIN_AI__ ?? (await (await fetch("/stats.json")).json());
   $("#year").textContent = String(s.year);
-  $("#meta").textContent = `read in ${(s.collectMs / 1000).toFixed(1)}s · 100% local`;
+  if (published) s.publicUrl = location.origin + location.pathname;
+  else $("#meta").textContent = `read locally in ${(s.collectMs / 1000).toFixed(1)}s`;
   // the page wears the color of your archetype
   ACCENT = archetypeAccent(s.archetype.id);
-  RAMP = ["#141414", shade(ACCENT, 0.3), shade(ACCENT, 0.52), shade(ACCENT, 0.76), ACCENT];
+  RAMP = accentRamp(ACCENT);
   document.documentElement.style.setProperty("--accent", ACCENT);
   const app = $("#app");
   if (!s.agents.length) {
-    app.innerHTML = `<div class="empty"><p class="px" style="font-size:32px;color:#fff">No agent history for ${s.year}</p><p>Use Claude Code, Codex, Gemini CLI, OpenCode, Copilot CLI, Cursor… and come back.</p></div>`;
+    app.innerHTML = `<div class="empty"><p class="px" style="font-size:32px;color:#fff">No agent history for ${s.year}</p><p>Use Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot CLI, Junie, Grok… and come back.</p></div>`;
     return;
   }
   app.innerHTML = playerHTML(s) + `<div class="stats">${statsHTML(s)}</div>`;
+  if (s.publicUrl && /^https?:\/\//.test(s.publicUrl)) {
+    const links = linkControls(s.publicUrl);
+    $(".controls").after(links);
+  }
   drawPersona(s);
   tooltips();
   await loadAssets(s, "/");
-  const saved = (k: string, d: string) => localStorage.getItem("vibed:" + k) ?? d;
-  const music = saved("music", "pixel") as TrackId;
+  const music = storeGet("music", "pixel") as TrackId;
   const opts: VideoOptions = {
-    handle: saved("handle", ""),
-    showCost: saved("cost", "1") === "1",
-    showProject: saved("project", "0") === "1",
+    showCost: !published && storeGet("cost", "1") === "1",
+    showProject: !published && storeGet("project", "0") === "1",
     music: TRACKS.some((t) => t.id === music) ? music : "pixel",
   };
   setupPlayer(s, opts);
 }
 
 function playerHTML(s: Stats) {
-  return `<section class="player" aria-label="Your vibed video">
+  return `<section class="player" aria-label="yearin.ai video">
     <div class="screen" id="screen"><canvas id="video" width="${W / 4}" height="${H / 4}"></canvas>
       <button class="play" id="play" aria-label="Play"><span><svg width="22" height="26" viewBox="0 0 22 26"><path d="M0 0h4v2h4v2h4v2h4v2h4v2h2v6h-2v2h-4v2h-4v2H8v2H4v2H0z" fill="#000"/></svg></span></button>
     </div>
@@ -62,7 +98,6 @@ function playerHTML(s: Stats) {
       <span class="time px" id="time">0:00</span>
     </div>
     <div class="opts">
-      <label class="field"><span>Your handle</span><input id="handle" placeholder="@you" maxlength="24" autocomplete="off" spellcheck="false" /></label>
       <div class="seg" role="radiogroup" aria-label="Music">${TRACKS.map((t) => `<label><input type="radio" name="music" value="${t.id}" /><span>${t.name}</span></label>`).join("")}</div>
       <label class="check"><input type="checkbox" id="optCost" /> Show API value</label>
       <label class="check"><input type="checkbox" id="optProject" /> Show my top project${s.projects[0] ? ` (${esc(s.projects[0].name)})` : ""}</label>
@@ -71,7 +106,7 @@ function playerHTML(s: Stats) {
         <button class="btn ghost" id="image" title="Save the summary card as a PNG">Image</button>
         <button class="btn ghost" id="share" hidden>Share</button>
       </div>
-      <p class="note" id="dlNote">1080×1920 MP4 with sound, rendered by your browser. Nothing leaves this computer.</p>
+      <p class="note" id="dlNote">1080×1920 MP4 with sound, rendered by your browser.</p>
     </div>
   </section>`;
 }
@@ -81,23 +116,23 @@ const ICON_SOUND = `<svg width="16" height="14" viewBox="0 0 16 14"><path d="M0 
 const ICON_MUTED = `<svg width="16" height="14" viewBox="0 0 16 14"><path d="M0 4h3l4-4h2v14H7l-4-4H0zM11 5h2v2h-2zM13 7h2v2h-2zM13 3h2v2h-2zM11 9h2v2h-2z" fill="#fff"/></svg>`;
 
 function kpi(label: string, value: string, sub = "") {
-  return `<div class="kpi"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  return `<div class="kpi"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
 }
 function row(name: string, value: string, share: number, sub = "", logo = "", color = "") {
-  return `<div class="row${share >= 0.999 ? " lead" : ""}"><span class="name">${logo}${esc(name)}${sub ? ` <small>${sub}</small>` : ""}</span><span class="v">${value}</span><span class="track"><i style="width:${Math.max(0.6, share * 100).toFixed(1)}%${color ? ";background:" + color : ""}"></i></span></div>`;
+  return `<div class="row${share >= 0.999 ? " lead" : ""}"><span class="name">${logo}${esc(name)}${sub ? ` <small>${esc(sub)}</small>` : ""}</span><span class="v">${esc(value)}</span><span class="track"><i style="width:${Math.max(0.6, share * 100).toFixed(1)}%${color ? ";background:" + color : ""}"></i></span></div>`;
 }
 
 function statsHTML(s: Stats) {
   const t = s.totals;
   const multi = s.agents.length > 1;
   const out: string[] = [];
-  out.push(`<section class="hero"><h1>Your ${s.year},<br><span class="acc">vibed.</span></h1>
+  out.push(`<section class="hero"><h1>${published ? "My" : "Your"} ${s.year} <br><span class="acc">in AI.</span></h1>
     <div class="persona"><canvas id="persona" width="16" height="16" aria-hidden="true"></canvas><div><b>${esc(s.archetype.title)}</b><p>${esc(s.archetype.line)}</p></div></div>
     ${worldwide(s)}
     <div class="kpis">
       ${kpi("Tokens", compact(t.tokens), `${pct(t.cacheRead / Math.max(1, t.tokens))} from cache`)}
-      ${kpi("API value", t.cost >= 0.01 ? money(t.cost) : "—", "at list prices")}
-      ${kpi("Prompts", int(t.prompts), `${Math.round(s.prompt.avgWords)} words on average`)}
+      ${published ? kpi("Peak hour", hour12(s.peakHour)) : kpi("API value", t.cost >= 0.01 ? money(t.cost) : "—", "at list prices")}
+      ${kpi("Prompts", int(t.prompts), published ? "" : `${Math.round(s.prompt.avgWords)} words on average`)}
       ${kpi("Active days", String(t.activeDays), s.streak.longest > 1 ? `${s.streak.longest}-day best streak` : "")}
       ${kpi("Sessions", int(t.sessions), t.activeHours >= 1 ? `${int(t.activeHours)} hours of active work` : "")}
       ${kpi(t.linesAdded ? "Lines written" : "Tool calls", compact(t.linesAdded || t.toolCalls), t.linesAdded ? `${compact(t.linesRemoved)} removed` : "")}
@@ -122,6 +157,15 @@ function statsHTML(s: Stats) {
     })
     .join("")}</div></section>`);
 
+  const chips = (list: { name: string; count: number }[]) => `<div class="chips">${list.map((x) => `<span class="chip">${esc(x.name)} <b>${compact(x.count)}</b></span>`).join("")}</div>`;
+  if (published) {
+    if (s.tools.length || s.languages.length) out.push(`<section class="sec grid2">
+      ${s.tools.length ? `<div><h2>Tools</h2>${chips(s.tools)}</div>` : ""}
+      ${s.languages.length ? `<div><h2>Languages</h2>${chips(s.languages)}</div>` : ""}
+    </section>`);
+    return out.join("");
+  }
+
   const mMax = Math.max(...s.models.map((m) => m.tokens), 1);
   out.push(`<section class="sec grid2">
     <div><h2><span>Models</span><em>${s.models.length}${s.models.length >= 12 ? "+" : ""}</em></h2><div class="rows">${s.models
@@ -136,7 +180,6 @@ function statsHTML(s: Stats) {
       .map((p) => row(p.name, int(p.prompts), p.prompts / Math.max(1, s.projects[0].prompts), p.agents.length > 1 ? p.agents.join(", ") : ""))
       .join("")}</div></div></section>`);
 
-  const chips = (list: { name: string; count: number }[]) => `<div class="chips">${list.map((x) => `<span class="chip">${esc(x.name)} <b>${compact(x.count)}</b></span>`).join("")}</div>`;
   out.push(`<section class="sec grid2">
     <div><h2><span>Tools your agents used</span><em>${compact(t.toolCalls)} calls</em></h2>${chips(s.tools)}</div>
     <div><h2><span>Commands they ran</span></h2>${chips(s.commands)}</div>
@@ -158,7 +201,13 @@ function statsHTML(s: Stats) {
 
   out.push(`<section class="sec"><h2><span>Sessions</span></h2><div class="kpis">
     ${kpi("Average session", s.avgSessionMin >= 1 ? `${Math.round(s.avgSessionMin)}m` : "—", "of active work")}
-    ${kpi("Longest run", s.longestSession ? duration(s.longestSession.ms) : "—", s.longestSession ? `${esc(s.longestSession.project || s.longestSession.agent)} · ${shortDate(new Date(s.longestSession.start).toISOString().slice(0, 10))}` : "")}
+    ${kpi(
+      "Longest run",
+      s.longestSession ? duration(s.longestSession.ms) : "—",
+      s.longestSession
+        ? `${s.longestSession.project || s.longestSession.agent}${Number.isFinite(s.longestSession.start) ? " · " + shortDate(new Date(s.longestSession.start).toISOString().slice(0, 10)) : ""}`
+        : "",
+    )}
     ${kpi(
       multi ? "Top agent" : "Top model",
       (multi ? markHTML(s.agents[0] ? agentMark(s.agents[0].id, s.agents[0].name) : null, 28) : markHTML(s.models[0] ? makerMark(s.models[0].id) : null, 28)) +
@@ -170,12 +219,6 @@ function statsHTML(s: Stats) {
   out.push(`<section class="notes">${notes.map((n) => `<p>${esc(n)}</p>`).join("")}</section>`);
   return out.join("");
 }
-
-/** "Top 3%" from the fraction of people below you. */
-export const topPct = (p: number) => {
-  const v = (1 - p) * 100;
-  return "Top " + (v < 1 ? Math.max(0.1, Math.round(v * 10) / 10) : Math.max(1, Math.round(v))) + "%";
-};
 
 function worldwide(s: Stats) {
   const g = s.global;
@@ -190,13 +233,7 @@ function worldwide(s: Stats) {
     ["streak", g.streak],
     ["lines", g.lines],
   ] as [string, number | undefined][]).filter((x): x is [string, number] => typeof x[1] === "number");
-  const place = g.country ? (() => {
-    try {
-      return new Intl.DisplayNames(["en"], { type: "region" }).of(g.country) || g.country;
-    } catch {
-      return g.country;
-    }
-  })() : "";
+  const place = g.country ? countryName(g.country) : "";
   const local = place && typeof g.countryTokens === "number" ? `<span class="chip"><b class="px">${topPct(g.countryTokens)}</b> tokens in ${esc(place)}</span>` : "";
   return `<div class="world"><span class="world-title px">Worldwide</span><span class="world-sub">vs ${int(g.total)} people who shared${place && typeof g.countryTokens === "number" ? ` · ${int(g.countryTotal || 0)} in ${esc(place)}` : ""}</span><div class="chips">${local}${items
     .sort((a, b) => b[1] - a[1])
@@ -205,32 +242,14 @@ function worldwide(s: Stats) {
 }
 
 function heatSVG(s: Stats) {
-  const year = s.year;
-  const first = new Date(year, 0, 1);
-  const offset = first.getDay();
-  const map = new Map(s.days.map((d) => [d.date, d]));
-  const score = (d: Stats["days"][number]) => d.prompts * 4 + d.messages * 0.2 + d.tokens / 2e6;
-  const vals = s.days.map(score).sort((a, b) => a - b);
-  const q = (f: number) => vals[Math.floor((vals.length - 1) * f)] || 0;
-  const qs = [q(0.25), q(0.5), q(0.8)];
+  const { cells, monthCols } = buildHeatmap(s);
   const cell = 11, gap = 2, step = cell + gap;
-  const rects: string[] = [];
-  const daysIn = (new Date(year + 1, 0, 1).getTime() - first.getTime()) / 86400000;
-  for (let i = 0; i < daysIn; i++) {
-    const d = new Date(year, 0, 1 + i);
-    const k = `${year}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const idx = i + offset;
-    const v = map.get(k);
-    const sc = v ? score(v) : 0;
-    const level = sc <= 0 ? 0 : sc <= qs[0] ? 1 : sc <= qs[1] ? 2 : sc <= qs[2] ? 3 : 4;
-    const tip = v ? `${shortDate(k)} · ${int(v.prompts)} prompts · ${compact(v.tokens)} tokens` : `${shortDate(k)} · no activity`;
-    rects.push(`<rect x="${Math.floor(idx / 7) * step}" y="${(idx % 7) * step + 16}" width="${cell}" height="${cell}" fill="${RAMP[level]}" data-tip="${tip}"/>`);
-  }
-  const months = MONTHS.map((m, i) => {
-    const idx = (new Date(year, i, 1).getTime() - first.getTime()) / 86400000 + offset;
-    return `<text x="${Math.floor(idx / 7) * step}" y="10" fill="#5c5c5c" font-size="10">${m}</text>`;
+  const rects = cells.map((c) => {
+    const tip = c.day ? `${shortDate(c.date)} · ${int(c.day.prompts)} prompts · ${compact(c.day.tokens)} tokens` : `${shortDate(c.date)} · no activity`;
+    return `<rect x="${c.col * step}" y="${c.row * step + 16}" width="${cell}" height="${cell}" fill="${RAMP[c.level]}" data-tip="${esc(tip)}"/>`;
   });
-  return `<svg class="heat" viewBox="0 0 ${54 * step} ${7 * step + 16}" role="img" aria-label="Daily activity in ${year}">${months.join("")}${rects.join("")}</svg>`;
+  const months = MONTHS.map((m, i) => `<text x="${monthCols[i] * step}" y="10" fill="#5c5c5c" font-size="10">${m}</text>`);
+  return `<svg class="heat" viewBox="0 0 ${54 * step} ${7 * step + 16}" role="img" aria-label="Daily activity in ${s.year}">${months.join("")}${rects.join("")}</svg>`;
 }
 
 function barsSVG(values: number[], peak: number, tip: (i: number, v: number) => string) {
@@ -239,7 +258,7 @@ function barsSVG(values: number[], peak: number, tip: (i: number, v: number) => 
   return `<svg class="bars" viewBox="0 0 ${values.length * (bw + gap)} ${h}" preserveAspectRatio="none" role="img" aria-label="Prompts by hour">${values
     .map((v, i) => {
       const bh = Math.max(2, (v / max) * (h - 4));
-      return `<rect x="${i * (bw + gap)}" y="${h - bh}" width="${bw}" height="${bh}" fill="${i === peak ? ACCENT : "#3d3d3d"}" data-tip="${tip(i, v)}"/>`;
+      return `<rect x="${i * (bw + gap)}" y="${h - bh}" width="${bw}" height="${bh}" fill="${i === peak ? ACCENT : "#3d3d3d"}" data-tip="${esc(tip(i, v))}"/>`;
     })
     .join("")}</svg>`;
 }
@@ -287,12 +306,11 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
   const toggleBtn = $("#toggle");
   const muteBtn = $("#mute");
   const player = new Player(canvas, s, opts);
-  (window as any).__vibed = player;
-  const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  (window as any).__yearin = player;
   let lastTime = "";
   player.onTick = (t, d) => {
     fill.style.width = ((t / d) * 100).toFixed(2) + "%";
-    const txt = `${fmt(t)} / ${fmt(d)}`;
+    const txt = `${formatTime(t)} / ${formatTime(d)}`;
     if (txt !== lastTime) {
       lastTime = txt;
       timeEl.textContent = txt;
@@ -318,55 +336,59 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
     scrub.setPointerCapture(e.pointerId);
     seekTo(e);
     const move = (ev: PointerEvent) => seekTo(ev);
+    const stop = () => {
+      scrub.removeEventListener("pointermove", move);
+      scrub.removeEventListener("pointerup", stop);
+      scrub.removeEventListener("pointercancel", stop);
+    };
     scrub.addEventListener("pointermove", move);
-    scrub.addEventListener("pointerup", () => scrub.removeEventListener("pointermove", move), { once: true });
+    scrub.addEventListener("pointerup", stop);
+    scrub.addEventListener("pointercancel", stop);
   });
   scrub.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") player.seek(player.pos + 2);
     if (e.key === "ArrowLeft") player.seek(player.pos - 2);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && !(e.target instanceof HTMLInputElement)) {
+    if (e.code === "Space" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       player.toggle();
     }
   });
 
-  const handle = $<HTMLInputElement>("#handle");
   const cost = $<HTMLInputElement>("#optCost");
   const project = $<HTMLInputElement>("#optProject");
   const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="music"]')];
   for (const r of radios) r.checked = r.value === opts.music;
-  handle.value = opts.handle;
+  if (published) {
+    cost.closest("label")!.remove();
+  }
   cost.checked = opts.showCost;
   project.checked = opts.showProject;
   let blob: Blob | null = null;
   let timer = 0;
   const update = () => {
-    opts.handle = handle.value.trim().replace(/\s+/g, "");
     opts.showCost = cost.checked;
     opts.showProject = project.checked;
     opts.music = (radios.find((r) => r.checked)?.value as TrackId) || "pixel";
-    localStorage.setItem("vibed:music", opts.music);
-    localStorage.setItem("vibed:handle", opts.handle);
-    localStorage.setItem("vibed:cost", opts.showCost ? "1" : "0");
-    localStorage.setItem("vibed:project", opts.showProject ? "1" : "0");
+    storeSet("music", opts.music);
+    if (!published) storeSet("cost", opts.showCost ? "1" : "0");
+    if (!published) storeSet("project", opts.showProject ? "1" : "0");
     blob = null;
     $("#dlLabel").textContent = "Download video";
     clearTimeout(timer);
     timer = window.setTimeout(() => player.rebuild(), 120);
   };
-  handle.addEventListener("input", update);
   cost.addEventListener("change", update);
   project.addEventListener("change", update);
   for (const r of radios) r.addEventListener("change", update);
   if (!s.projects.length) project.closest("label")!.style.display = "none";
 
-  const file = (b: Blob, ext: string) => new File([b], `vibed-${s.year}.${ext}`, { type: b.type });
+  const file = (b: Blob, ext: string) => new File([b], `yearin.ai-${s.year}.${ext}`, { type: b.type });
   const save = (b: Blob, ext: string) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b);
-    a.download = `vibed-${s.year}.${ext}`;
+    a.download = `yearin.ai-${s.year}.${ext}`;
     a.style.display = "none";
     document.body.append(a); // Firefox only downloads from a link that is in the page
     a.click();
@@ -398,7 +420,7 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
       ].filter(Boolean);
       if (gaps.length) $("#dlNote").textContent = `This browser can't do better: ${gaps.join(" and ")}. For a file every app plays, export it from Chrome or Edge.`;
       save(blob, "mp4");
-      console.info(`vibed: exported in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+      console.info(`yearin.ai: exported in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
       if (navigator.canShare?.({ files: [file(blob, "mp4")] })) share.hidden = false;
     } catch (e: any) {
       label.textContent = e?.message?.slice(0, 60) || "Export failed";
@@ -407,7 +429,7 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
       dl.disabled = false;
     }
   });
-  share.addEventListener("click", () => blob && navigator.share({ files: [file(blob, "mp4")], text: `My ${s.year}, vibed. npx vibed` }).catch(() => {}));
+  share.addEventListener("click", () => blob && navigator.share({ files: [file(blob, "mp4")], text: `My ${s.year} in AI. ${s.publicUrl || "https://yearin.ai"}` }).catch(() => {}));
   $("#image").addEventListener("click", () => {
     const cv = document.createElement("canvas");
     cv.width = W;

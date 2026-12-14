@@ -20,8 +20,8 @@ const minHTML = (html: string) =>
     .trim();
 
 export const root = new URL("..", import.meta.url).pathname;
-/** where the landing page and the comparison API live (override with SITE_URL / VIBED_API_URL) */
-export const DEFAULT_SITE = "https://vibed.midudev.workers.dev";
+/** where the landing page and the comparison API live (override with SITE_URL / YEARIN_AI_API_URL) */
+export const DEFAULT_SITE = "https://yearin.ai";
 
 /**
  * Copies the fonts under content-hashed names (so they can be cached forever) and returns a function that
@@ -72,25 +72,41 @@ export async function buildPkg() {
     target: "node",
     format: "esm",
     minify: true,
-    // VIBED_API_URL=https://your.domain bun run build  → where anonymous comparisons go (off when empty)
-    define: { VIBED_VERSION: JSON.stringify(pkg.version), VIBED_API: JSON.stringify(process.env.VIBED_API_URL ?? DEFAULT_SITE) },
+    // YEARIN_AI_API_URL=https://your.domain bun run build  → where anonymous comparisons go (off when empty)
+    define: { YEARIN_AI_VERSION: JSON.stringify(pkg.version), YEARIN_AI_API: JSON.stringify(process.env.YEARIN_AI_API_URL ?? DEFAULT_SITE) },
     banner: "#!/usr/bin/env node",
   });
   chmodSync(join(dist, "cli.js"), 0o755);
-  const web = join(dist, "web");
+  await buildWeb({ out: join(dist, "web") });
+}
+
+/**
+ * The local recap page the CLI serves (src/web) into `out`. Its index.html keeps the `<!--YEARIN_AI-->`
+ * placeholder where the server puts the stats; `inject` is HTML appended before </body> (the dev server's live reload).
+ */
+export async function buildWeb(o: { out: string; sharedFonts?: (text: string) => string; minify?: boolean; inject?: string }) {
+  const minify = o.minify ?? true;
+  rmSync(o.out, { recursive: true, force: true });
   await build({
     entrypoints: [join(root, "src/web/app.ts")],
-    outdir: web,
+    outdir: o.out,
     target: "browser",
     format: "esm",
     splitting: true,
-    minify: true,
+    minify,
+    sourcemap: minify ? "none" : "inline",
     naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]" },
   });
-  const fonts = hashFonts(web);
-  writeFileSync(join(web, "app.css"), fonts(minCSS(readFileSync(join(root, "src/web/app.css"), "utf8"))));
-  writeFileSync(join(web, "index.html"), fonts(readFileSync(join(root, "src/web/index.html"), "utf8").replace(/\n\s*/g, "\n")));
-  rewriteJS(web, fonts);
+
+  const fonts = o.sharedFonts ?? hashFonts(o.out);
+  const css = fonts(readFileSync(join(root, "src/web/app.css"), "utf8"));
+  writeFileSync(join(o.out, "app.css"), minify ? minCSS(css) : css);
+  rewriteJS(o.out, fonts);
+  if (o.sharedFonts) return; // the worker renders the public HTML
+  copyFileSync(join(root, "site/public/favicon.svg"), join(o.out, "favicon.svg"));
+  let html = fonts(readFileSync(join(root, "src/web/index.html"), "utf8").replace(/\n\s*/g, "\n"));
+  if (o.inject) html = html.replace("</body>", () => o.inject + "</body>");
+  writeFileSync(join(o.out, "index.html"), html);
 }
 
 /**
@@ -116,6 +132,7 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   const mainEntry = built.outputs.find((x) => x.kind === "entry-point")!.path.slice(out.length + 1);
   const fonts = hashFonts(out);
   rewriteJS(out, fonts);
+  await buildWeb({ out: join(out, "recap"), sharedFonts: fonts });
   const readCSS = (name: string) => {
     const raw = fonts(readFileSync(join(root, "site", name), "utf8"));
     return o.minify === false ? raw : minCSS(raw);
@@ -129,24 +146,24 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   const pixelURI = `data:font/woff2;base64,${readFileSync(join(out, "fonts", pixel)).toString("base64")}`;
   const pixelPreloadRx = new RegExp(`\\s*<link rel="preload" href="fonts/${pixel.replace(/\./g, "\\.")}"[^>]*>`);
   const inline = (h: string, linkHref: string, sheet: string) => {
-    const embedded = sheet.replace(`url(fonts/${pixel})`, `url(${pixelURI})`);
+    const embedded = sheet.replace(`url(fonts/${pixel})`, () => `url(${pixelURI})`);
     const outHtml = fonts(h)
-      .replace(`<link rel="stylesheet" href="${linkHref}" />`, `<style>${embedded}</style>`)
+      .replace(`<link rel="stylesheet" href="${linkHref}" />`, () => `<style>${embedded}</style>`)
       .replace(pixelPreloadRx, "")
-      .replace('src="main.js"', `src="${mainEntry}"`);
+      .replace('src="main.js"', () => `src="${mainEntry}"`);
     return o.minify === false ? outHtml : minHTML(outHtml);
   };
   // fresh import so the dev server picks up edits to the tiles without a restart
   const { tilesHTML } = await import(`../site/tiles.html.ts?v=${Date.now()}`);
-  // REPO_URL=https://github.com/you/vibed bun run build:site
-  const repo = process.env.REPO_URL || "https://github.com/midudev/vibed";
-  let html = readFileSync(join(root, "site/index.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo).replace("<!--TILES-->", tilesHTML());
+  // REPO_URL=https://github.com/you/yearin.ai bun run build:site
+  const repo = process.env.REPO_URL || "https://github.com/midudev/yearin.ai";
+  let html = readFileSync(join(root, "site/index.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo).replace("<!--TILES-->", () => tilesHTML());
   if (!site) html = html.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta property="og:url"[^>]*>/g, "");
-  if (o.inject) html = html.replace("</body>", `${o.inject}\n  </body>`);
+  if (o.inject) html = html.replace("</body>", () => `${o.inject}\n  </body>`);
   writeFileSync(join(out, "index.html"), inline(html, "site.css", css));
   let privacy = readFileSync(join(root, "site/privacy.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo);
   if (!site) privacy = privacy.replace(/\s*<link rel="canonical"[^>]*>/, "");
-  if (o.inject) privacy = privacy.replace("</body>", `${o.inject}\n  </body>`);
+  if (o.inject) privacy = privacy.replace("</body>", () => `${o.inject}\n  </body>`);
   writeFileSync(join(out, "privacy.html"), inline(privacy, "privacy.css", privacyCss));
   writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\n${site ? `Sitemap: ${site}/sitemap.xml\n` : ""}`);
   if (site) writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}/</loc></url><url><loc>${site}/privacy</loc></url></urlset>\n`);
@@ -154,9 +171,10 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   writeFileSync(join(out, "404.html"), fonts(readFileSync(join(out, "404.html"), "utf8")));
   // Cloudflare static assets: content-hashed files never change, so browsers keep them for a year
   const sansFont = readdirSync(join(out, "fonts")).find((f) => f.startsWith("Geist-Variable."));
+  const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
   writeFileSync(
     join(out, "_headers"),
-    `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n` +
+    `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: ${csp}\n` +
       ["/fonts/*", "/c/*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable\n`).join("") +
       ["/og.png", "/favicon.svg"].map((p) => `${p}\n  Cache-Control: public, max-age=86400\n`).join("") +
       // HTML pages cache briefly at the edge and revalidate in background; sans font starts downloading via Early Hints

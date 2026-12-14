@@ -83,3 +83,7 @@ a { color: inherit; }
   .tldr div + div { border-left: 0; border-top: 1px solid var(--line); }
   .foot-bottom .legal { margin-left: 0; }
 }
+@media (max-width: 420px) {
+  .nav, main, .foot { padding-inline: 16px; }
+  .brand .word { font-size: clamp(24px, 7.5vw, 30px); }
+}

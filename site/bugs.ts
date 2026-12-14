@@ -8,6 +8,7 @@ import { abgr, flip, sprite, paint, silhouette, capsule, KINDS, SHIELD, SHIP, CO
 import type { Sprite, DropId, UpId, BossDef } from "./bugs-art.ts";
 import { Music, TITLE, MAIN, DUO, FINALE, CREDITS, BOSS_SONGS } from "./bugs-music.ts";
 import { ensureBugsStyle } from "./bugs-style.ts";
+import { escHTML as esc } from "../src/shared/format.ts";
 
 export interface Pilot {
   name: string;
@@ -27,7 +28,7 @@ export interface Launch {
 const W = 200, H = 240;
 const SY = H - 22; // the ship's top row
 const SHIP_N = 13, COL = 18, ROW = 14, CY = 12;
-const BEST = "vibed:bugs:best", AUDIO = "vibed:bugs:audio";
+const BEST = "yearin.ai:bugs:best", AUDIO = "yearin.ai:bugs:audio";
 /** music and effects, effects only, nothing */
 type Audio = "all" | "fx" | "off";
 const AUDIO_NEXT: Record<Audio, Audio> = { all: "fx", fx: "off", off: "all" };
@@ -77,7 +78,13 @@ const DUO_LINES: Record<string, string> = { elon: "Fine, two of us. Still my gam
 const TRIO_LINES: Record<string, string> = { elon: "Board meeting. I'm the chairman.", sam: "Agenda item one: you.", dario: "Let's align on how to stop you." };
 const ALONE_LINES: Record<string, string> = { elon: "More market share for me.", sam: "We'll absorb their team.", dario: "That was... a concerning outcome." };
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const storeGet = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
 const pad = (n: number) => String(n).padStart(6, "0");
 const rnd = Math.random;
 const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
@@ -393,7 +400,8 @@ export async function play(pilot: Pilot, from?: Launch) {
   document.documentElement.style.overflow = "hidden";
   const sfx = new Sfx();
   sfx.start();
-  let audio: Audio = (localStorage.getItem(AUDIO) as Audio) in AUDIO_NEXT ? (localStorage.getItem(AUDIO) as Audio) : "all";
+  const savedAudio = storeGet(AUDIO) as Audio;
+  let audio: Audio = savedAudio in AUDIO_NEXT ? savedAudio : "all";
   sfx.muted = audio === "off";
   const music = sfx.ac ? new Music(sfx.ac) : null;
   const logo = await loadImage(pilot.logo);
@@ -487,7 +495,7 @@ export async function play(pilot: Pilot, from?: Launch) {
   // ── run state ──
   let state: State = "title", paused = false;
   let t = 0, time = 0, score = 0, wave = 1, lives = 3, maxLives = 3, level = 1, xp = 0, need = 11, kills = 0, pending = 0;
-  let best = Number(localStorage.getItem(BEST)) || 0;
+  let best = Number(storeGet(BEST)) || 0;
   const lv = {} as Record<UpId, number>, cds = {} as Record<UpId, number>;
   let sx = W / 2 - SHIP_N / 2, lastDir = 1, moving = 0, inv = 0, dashT = 0, dashCd = 0, dashDir = 1, shieldOn = false, shieldT = 0, muzzle = 0;
   let vibe = 0, vibeT = 0, laserTick = 0, combo = 0, comboT = 0, streak = 0, streakT = 0;

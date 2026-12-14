@@ -2,7 +2,9 @@
 //   POST /api/v1/share  → upserts one person's yearly totals, answers with their percentiles
 //   GET  /api/v1/global?year=2026 → aggregates across everyone (only once enough people shared)
 //
-// Privacy and safety, by construction:
+//   PUT/DELETE /api/v1/recaps/:uuid → separately authorized public pages under /r/:uuid
+//
+// Privacy of the comparison API:
 //   · stored: rounded totals and percentages the CLI chose to send, plus the country Cloudflare derives from the
 //     connection (two letters). Never IPs, user agents or exact times
 //   · the person's two ids arrive already hashed and are hashed again here with a secret (SALT), so a leaked
@@ -11,12 +13,14 @@
 //   · every value is validated, clamped and bound as a parameter; column names come from constants only
 //   · per-IP rate limit (the IP is only hashed in memory to key the limiter, never stored or logged)
 
+import { readRecap, writeRecap } from "./recaps";
+import { UUID } from "../src/shared/recap.ts";
 import { AGENT_IDS, ARCHETYPE_IDS, LANGUAGES, MODEL_RX, TOOL_FAMILIES } from "../src/shared/known.ts";
 
 export interface Env {
   DB: D1Database;
   ASSETS: { fetch(req: Request): Promise<Response> };
-  /** secret pepper for ids: `wrangler secret put SALT` */
+  /** Secret pepper for anonymous comparison ids. */
   SALT?: string;
   /** optional Workers Rate Limiting binding */
   LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
@@ -35,7 +39,6 @@ const AGENTS = new Set(AGENT_IDS);
 const ARCHETYPES = new Set(ARCHETYPE_IDS);
 const TOOLS = new Set(TOOL_FAMILIES);
 const LANGS = new Set(LANGUAGES);
-const RATES = ["please", "sorry", "swears", "interrupts", "why", "fix", "absolutelyRight"] as const;
 /** ranked metrics: [column, payload field] */
 const METRICS = [
   ["tokens", "tokens"],
@@ -48,7 +51,10 @@ const METRICS = [
 const KIND = { agent: 1, model: 2, tool: 3, language: 4 } as const;
 
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra } });
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...extra },
+  });
 
 const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(0, v), max) : 0);
 const int = (v: unknown, max: number) => Math.round(num(v, max));
@@ -94,8 +100,6 @@ export function clean(body: any) {
   add(KIND.model, body.models, (n) => n === "other" || MODEL_RX.test(n), "tokens", 1e13);
   add(KIND.tool, body.tools, (n) => TOOLS.has(n), "share", 100);
   add(KIND.language, body.languages, (n) => LANGS.has(n), "share", 100);
-  const rates: Record<string, number> = {};
-  for (const k of RATES) rates[k] = Math.round(num(body?.rates?.[k], 1000) * 10) / 10;
   return {
     id,
     anchor: hex64(body?.anchor),
@@ -116,32 +120,71 @@ export function clean(body: any) {
     hour_shares: pcts(body.hourShares, 24),
     weekday_shares: pcts(body.weekdayShares, 7),
     month_shares: pcts(body.monthShares, 12),
-    rates: JSON.stringify(rates),
     parts,
   };
 }
 
-const COLUMNS = ["year", "day", "version", "country", "tokens", "cost", "prompts", "sessions", "active_days", "streak", "lines", "hours", "peak_hour", "avg_session", "cache_share", "archetype", "hour_shares", "weekday_shares", "month_shares", "rates"] as const;
+const COLUMNS = ["year", "day", "version", "country", "tokens", "cost", "prompts", "sessions", "active_days", "streak", "lines", "hours", "peak_hour", "avg_session", "cache_share", "archetype", "hour_shares", "weekday_shares", "month_shares"] as const;
 
 const RANK_SQL = `SELECT COUNT(*) AS n, ${METRICS.map(([col], i) => `SUM(CASE WHEN ${col} < ?${i + 2} THEN 1.0 WHEN ${col} = ?${i + 2} THEN 0.5 ELSE 0 END) AS ${col}`).join(", ")} FROM results WHERE year = ?1`;
 
+async function checkRateLimit(req: Request, env: Env): Promise<Response | null> {
+  if (!env.LIMITER || !env.SALT) return null;
+  const ip = req.headers.get("cf-connecting-ip") || "unknown";
+  const { success } = await env.LIMITER.limit({ key: await hmac(env.SALT, `rl:${ip}`) });
+  return success ? null : json({ error: "slow down" }, 429, { "retry-after": "60" });
+}
+
+async function readJsonBody(req: Request, maxBytes: number): Promise<{ body: any } | { error: Response }> {
+  const ct = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (ct !== "application/json") return { error: json({ error: "content-type" }, 415) };
+  const len = Number(req.headers.get("content-length"));
+  if (Number.isFinite(len) && len > maxBytes) return { error: json({ error: "too large" }, 413) };
+  // Stream-read with a strict byte cap so chunked bodies or multi-byte UTF-8 cannot bypass maxBytes.
+  let text = "";
+  if (req.body) {
+    const reader = req.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { error: json({ error: "too large" }, 413) };
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    text = new TextDecoder().decode(merged);
+  } else {
+    text = await req.text();
+    if (ENC.encode(text).byteLength > maxBytes) return { error: json({ error: "too large" }, 413) };
+  }
+  try {
+    return { body: JSON.parse(text) };
+  } catch {
+    return { error: json({ error: "bad json" }, 400) };
+  }
+}
+
 async function share(req: Request, env: Env) {
   if (!env.SALT) return json({ error: "not configured" }, 503);
-  if (!(req.headers.get("content-type") || "").startsWith("application/json")) return json({ error: "content-type" }, 415);
-  if (env.LIMITER) {
-    const ip = req.headers.get("cf-connecting-ip") || "unknown";
-    const { success } = await env.LIMITER.limit({ key: await hmac(env.SALT, `rl:${ip}`) });
-    if (!success) return json({ error: "slow down" }, 429, { "retry-after": "60" });
-  }
-  const text = await req.text();
-  if (text.length > MAX_BODY) return json({ error: "too large" }, 413);
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return json({ error: "bad json" }, 400);
-  }
-  const r = clean(body);
+  const limited = await checkRateLimit(req, env);
+  if (limited) return limited;
+  const parsed = await readJsonBody(req, MAX_BODY);
+  if ("error" in parsed) return parsed.error;
+  const r = clean(parsed.body);
   if (!r) return json({ error: "invalid" }, 400);
 
   const [id, anchor] = await Promise.all([hmac(env.SALT, `id:${r.year}:${r.id}`), r.anchor ? hmac(env.SALT, `anchor:${r.year}:${r.anchor}`) : Promise.resolve(null)]);
@@ -156,13 +199,17 @@ async function share(req: Request, env: Env) {
         .first<{ rid: number }>()
     : await env.DB.prepare("SELECT rid FROM results WHERE id = ?1").bind(id).first<{ rid: number }>();
   let rid: number;
+  const setCols = COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ");
   if (found) {
     rid = found.rid;
-    await env.DB.prepare(`UPDATE results SET id = ?1, anchor = COALESCE(?2, anchor), ${COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ")} WHERE rid = ?${COLUMNS.length + 3}`)
+    await env.DB.prepare(`UPDATE results SET id = ?1, anchor = COALESCE(?2, anchor), ${setCols} WHERE rid = ?${COLUMNS.length + 3}`)
       .bind(id, anchor, ...COLUMNS.map((c) => row[c]), rid)
       .run();
   } else {
-    const ins = await env.DB.prepare(`INSERT INTO results (id, anchor, ${COLUMNS.join(", ")}) VALUES (?1, ?2, ${COLUMNS.map((_, i) => `?${i + 3}`).join(", ")}) RETURNING rid`)
+    // ON CONFLICT(id) handles concurrent submissions with the same install id without throwing a UNIQUE error.
+    const ins = await env.DB.prepare(
+      `INSERT INTO results (id, anchor, ${COLUMNS.join(", ")}) VALUES (?1, ?2, ${COLUMNS.map((_, i) => `?${i + 3}`).join(", ")}) ON CONFLICT(id) DO UPDATE SET anchor = COALESCE(excluded.anchor, results.anchor), ${COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ")} RETURNING rid`,
+    )
       .bind(id, anchor, ...COLUMNS.map((c) => row[c]))
       .first<{ rid: number }>();
     rid = ins!.rid;
@@ -197,7 +244,9 @@ async function share(req: Request, env: Env) {
 }
 
 async function global(url: URL, env: Env) {
-  const year = Number(url.searchParams.get("year")) || new Date().getUTCFullYear();
+  const rawYear = url.searchParams.get("year");
+  const year = rawYear === null ? new Date().getUTCFullYear() : Number(rawYear);
+  if (!Number.isInteger(year) || year < 2024 || year > new Date().getUTCFullYear() + 1) return json({ error: "invalid year" }, 400);
   const [totalsRes, agentsRes, titlesRes, countriesRes] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS people, SUM(tokens) AS tokens, SUM(prompts) AS prompts, SUM(lines) AS lines FROM results WHERE year = ?1").bind(year),
     env.DB.prepare(
@@ -214,27 +263,22 @@ async function global(url: URL, env: Env) {
   return json({ year, ...totals, agents: agentsRes.results, titles: titlesRes.results, countries: countriesRes.results }, 200, cacheHeaders);
 }
 
-/** `npx vibed --forget`: removes the entry that matches the person's id or early-history hash. */
+/** `npx yearin.ai --forget`: removes the entry that matches the person's id or early-history hash. */
 async function forget(req: Request, env: Env) {
   if (!env.SALT) return json({ error: "not configured" }, 503);
-  if (env.LIMITER) {
-    const { success } = await env.LIMITER.limit({ key: await hmac(env.SALT, `rl:${req.headers.get("cf-connecting-ip") || "unknown"}`) });
-    if (!success) return json({ error: "slow down" }, 429, { "retry-after": "60" });
-  }
-  const text = await req.text();
-  if (text.length > 2048) return json({ error: "too large" }, 413);
-  let body: any;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return json({ error: "bad json" }, 400);
-  }
+  const limited = await checkRateLimit(req, env);
+  if (limited) return limited;
+  const parsed = await readJsonBody(req, 2048);
+  if ("error" in parsed) return parsed.error;
+  const body = parsed.body;
   const id = hex64(body?.id);
   const anchor = hex64(body?.anchor);
   const year = int(body?.year, 3000);
-  if (!id || year < 2024) return json({ error: "invalid" }, 400);
-  const [hid, hanchor] = await Promise.all([hmac(env.SALT, `id:${year}:${id}`), anchor ? hmac(env.SALT, `anchor:${year}:${anchor}`) : Promise.resolve("")]);
-  const rows = await env.DB.prepare("SELECT rid FROM results WHERE id = ?1 OR (anchor = ?2 AND year = ?3)").bind(hid, hanchor, year).all<{ rid: number }>();
+  if (!id || year < 2024 || year > new Date().getUTCFullYear() + 1) return json({ error: "invalid" }, 400);
+  const [hid, hanchor] = await Promise.all([hmac(env.SALT, `id:${year}:${id}`), anchor ? hmac(env.SALT, `anchor:${year}:${anchor}`) : Promise.resolve(null)]);
+  const rows = hanchor
+    ? await env.DB.prepare("SELECT rid FROM results WHERE id = ?1 OR (anchor = ?2 AND year = ?3)").bind(hid, hanchor, year).all<{ rid: number }>()
+    : await env.DB.prepare("SELECT rid FROM results WHERE id = ?1").bind(hid).all<{ rid: number }>();
   const rids = (rows.results || []).map((r) => r.rid);
   if (rids.length)
     await env.DB.batch(rids.flatMap((rid) => [env.DB.prepare("DELETE FROM parts WHERE rid = ?1").bind(rid), env.DB.prepare("DELETE FROM results WHERE rid = ?1").bind(rid)]));
@@ -244,6 +288,30 @@ async function forget(req: Request, env: Env) {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    const page = /^\/r\/([^/]+)(\/og\.png)?$/.exec(url.pathname);
+    const endpoint = /^\/api\/v1\/recaps\/([^/]+)$/.exec(url.pathname);
+    if (page || endpoint) {
+      const uuid = (page || endpoint)![1];
+      if (!UUID.test(uuid)) return json({ error: "not found" }, 404);
+      try {
+        if (page) {
+          if (!["GET", "HEAD"].includes(req.method)) return json({ error: "method" }, 405);
+          return await readRecap(req, env, uuid, !!page[2]);
+        }
+        if (!["PUT", "DELETE"].includes(req.method)) return json({ error: "method" }, 405);
+        if (!env.SALT) return json({ error: "not configured" }, 503);
+        const limited = await checkRateLimit(req, env);
+        if (limited) return limited;
+        const key = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get("authorization") || "")?.[1];
+        if (!key) return json({ error: "missing edit key" }, 401);
+        const owner = await hmac(env.SALT, `recap:${uuid}:${key}`);
+        const parsed = req.method === "PUT" ? await readJsonBody(req, 64 * 1024) : { body: null };
+        if ("error" in parsed) return parsed.error;
+        return await writeRecap(req, env, uuid, owner, parsed.body);
+      } catch {
+        return json({ error: "unavailable" }, 503);
+      }
+    }
     if (url.pathname === "/api/v1/share") {
       if (req.method !== "POST" && req.method !== "DELETE") return json({ error: "method" }, 405, { allow: "POST, DELETE" });
       try {

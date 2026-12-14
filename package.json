@@ -1,7 +1,7 @@
 {
-  "name": "vibed",
+  "name": "yearin.ai",
   "version": "2026.0.0",
-  "description": "Your year with AI coding agents, vibed. One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. 100% local.",
+  "description": "Your year in AI. Discover how AI shaped your 2026. Turn local coding agent history into stats and a vertical video to share.",
   "keywords": [
     "ai",
     "wrapped",
@@ -10,10 +10,14 @@
     "vibe-coding",
     "claude-code",
     "codex",
+    "antigravity",
     "gemini-cli",
+    "junie",
+    "grok",
     "opencode",
     "copilot",
     "cursor",
+    "grok-build",
     "tokens",
     "stats",
     "cli"
@@ -22,12 +26,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/midudev/vibed.git"
+    "url": "git+https://github.com/midudev/yearin.ai.git"
   },
-  "homepage": "https://github.com/midudev/vibed#readme",
+  "homepage": "https://yearin.ai",
   "type": "module",
   "bin": {
-    "vibed": "dist/cli.js"
+    "yearin.ai": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -40,7 +44,8 @@
     "build": "bun scripts/build.ts",
     "build:site": "bun scripts/build.ts site",
     "dev:site": "bun scripts/dev-site.ts",
-    "deploy": "bun scripts/build.ts site && wrangler deploy",
+    "dev:web": "bun scripts/dev-web.ts",
+    "deploy": "bun scripts/build.ts site && cf deploy",
     "start": "bun scripts/build.ts pkg && node dist/cli.js",
     "prices": "bun scripts/prices.ts",
     "logos": "bun scripts/logos.ts",
@@ -54,6 +59,7 @@
     "@mediabunny/aac-encoder": "1.66.5",
     "@types/bun": "latest",
     "@types/node": "^24.0.0",
+    "cf": "^1.0.0",
     "geist": "^1.9.2",
     "mediabunny": "^1.66.5",
     "wrangler": "^4.169.0"

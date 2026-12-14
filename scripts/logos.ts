@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = join(import.meta.dir, "..", "node_modules", "@lobehub", "icons-static-svg", "icons");
-const names = ["claudecode", "codex", "gemini", "qwen", "opencode", "kilocode", "githubcopilot", "cursor", "amp", "kimi", "pi", "openclaw", "goose", "cline", "roocode",
+const names = ["claudecode", "codex", "antigravity", "gemini", "qwen", "opencode", "kilocode", "githubcopilot", "cursor", "amp", "kimi", "pi", "openclaw", "goose", "cline", "roocode", "junie", "grok",
   "anthropic", "openai", "google", "xai", "moonshot", "zai", "alibaba", "deepseek", "minimax", "mistral", "meta"];
 const out: Record<string, string> = {};
 for (const n of names) {
@@ -19,8 +19,8 @@ writeFileSync(
 console.log(`${names.length} logos`);
 
 // Full-color marks for the landing page (agents only): the official colors where the brand has them.
-const COLOR = ["claudecode", "codex", "gemini", "qwen", "kimi", "amp", "openclaw"];
-const MONO = ["githubcopilot", "cursor", "opencode", "pi", "goose", "cline", "roocode", "kilocode"];
+const COLOR = ["claudecode", "codex", "antigravity", "gemini", "junie", "qwen", "kimi", "amp", "openclaw"];
+const MONO = ["githubcopilot", "cursor", "opencode", "grok", "pi", "goose", "cline", "roocode", "kilocode"];
 const site: Record<string, string> = {};
 for (const n of [...COLOR, ...MONO]) {
   const file = join(dir, COLOR.includes(n) ? `${n}-color.svg` : `${n}.svg`);

@@ -1,23 +1,24 @@
 // Per-file cache of parsed results. Agent logs only grow, so a file with the same size and mtime gives the
 // same numbers: on the next run only new or changed files are read. Aggregates only, stored locally.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { home } from "./fsutil.ts";
+import { home, writeAtomicJSON } from "./fsutil.ts";
 import type { Data } from "./collector.ts";
 
 const FORMAT = 1;
 type Entry = [size: number, mtime: number, data: Data];
 
 function dir() {
-  if (process.env.VIBED_CACHE_DIR) return process.env.VIBED_CACHE_DIR;
-  if (process.platform === "win32") return join(process.env.LOCALAPPDATA || home("AppData", "Local"), "vibed", "cache");
-  return join(process.env.XDG_CACHE_HOME || home(".cache"), "vibed");
+  if (process.env.YEARIN_AI_CACHE_DIR) return process.env.YEARIN_AI_CACHE_DIR;
+  if (process.platform === "win32") return join(process.env.LOCALAPPDATA || home("AppData", "Local"), "yearin.ai", "cache");
+  return join(process.env.XDG_CACHE_HOME || home(".cache"), "yearin.ai");
 }
 
 export class FileCache {
   private file: string;
   private old: Record<string, Entry> = {};
   private next: Record<string, Entry> = {};
+  private dirty = false;
   constructor(
     private version: string,
     private from: number,
@@ -37,13 +38,14 @@ export class FileCache {
   }
   set(path: string, size: number, mtime: number, data: Data) {
     this.next[path] = [size, mtime, data];
+    this.dirty = true;
   }
-  save() {
-    try {
-      mkdirSync(dir(), { recursive: true });
-      const tmp = this.file + "." + process.pid;
-      writeFileSync(tmp, JSON.stringify({ format: FORMAT, version: this.version, from: this.from, to: this.to, files: this.next }));
-      renameSync(tmp, this.file);
-    } catch {}
+  save(preserveUnseen = false) {
+    const files = preserveUnseen ? { ...this.old, ...this.next } : this.next;
+    const oldCount = Object.keys(this.old).length;
+    const nextCount = Object.keys(files).length;
+    if (!this.dirty && oldCount === nextCount) return;
+    writeAtomicJSON(this.file, { format: FORMAT, version: this.version, from: this.from, to: this.to, files });
+    this.dirty = false;
   }
 }

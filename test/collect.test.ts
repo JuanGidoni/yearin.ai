@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-const HOME = mkdtempSync(join(tmpdir(), "vibed-test-"));
-process.env.VIBED_HOME = HOME;
+const HOME = mkdtempSync(join(tmpdir(), "yearin.ai-test-"));
+process.env.YEARIN_AI_HOME = HOME;
 delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.CODEX_HOME;
 delete process.env.XDG_DATA_HOME;
@@ -108,11 +108,70 @@ beforeAll(async () => {
     { ts: ms("2026-09-01T10:00:02"), type: "say", say: "api_req_started", text: JSON.stringify({ tokensIn: 300, tokensOut: 30, cacheReads: 0, cacheWrites: 0, cost: 0.01 }) },
   ]);
 
+  // Antigravity CLI transcript
+  put(
+    ".gemini/antigravity-cli/brain/conv-ag1/.system_generated/logs/transcript.jsonl",
+    jsonl([
+      { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: T("2026-09-15T14:00:00"), content: "please optimize this app" },
+      {
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: T("2026-09-15T14:00:05"),
+        model: "gemini-4-neon-medium",
+        input_tokens: 400,
+        cache_read_tokens: 1200,
+        output_tokens: 80,
+        tool_calls: [{ name: "edit_file", args: { Path: "/x/main.ts", Target: "a", Replacement: "b\nc" } }],
+      },
+    ]),
+  );
+
+  // Junie CLI session
+  put(
+    ".junie/sessions/junie-s1/events.jsonl",
+    jsonl([
+      { type: "user_message", timestamp: T("2026-09-20T11:00:00"), content: "refactor parser" },
+      { type: "tool_call", timestamp: T("2026-09-20T11:00:02"), name: "read_file", args: { path: "/x/a.kt" } },
+      { type: "assistant", timestamp: T("2026-09-20T11:00:05"), model: "claude-sonnet-4-6", content: "Done", usage: { input_tokens: 250, output_tokens: 50, cache_read_input_tokens: 100 } },
+    ]),
+  );
+
+  // Grok CLI session
+  put(".grok/sessions/%2FUsers%2Fdev%2Fapp/grok-s1/summary.json", { model: "grok-4", createdAt: T("2026-09-25T16:00:00") });
+  put(".grok/sessions/%2FUsers%2Fdev%2Fapp/grok-s1/signals.json", { inputTokens: 600, outputTokens: 90, cachedTokens: 200 });
+  put(
+    ".grok/sessions/%2FUsers%2Fdev%2Fapp/grok-s1/updates.jsonl",
+    jsonl([
+      { role: "user", timestamp: T("2026-09-25T16:00:01"), content: "add tests" },
+      { type: "tool_call", timestamp: T("2026-09-25T16:00:03"), name: "shell", arguments: { command: "bun test" } },
+    ]),
+  );
+
   const { collect, AGENT_NAMES } = await import("../src/cli/collect.ts");
   const { buildStats } = await import("../src/cli/stats.ts");
   const r = await collect(new Date(2026, 0, 1).getTime(), new Date(2027, 0, 1).getTime(), null);
   data = r.data;
   stats = buildStats(r.data, 2026, AGENT_NAMES, r.info.ms);
+});
+
+test("yearin.ai keeps the previous install id for --forget but asks again before sharing", async () => {
+  const { prefs, savePrefs } = await import("../src/cli/share.ts");
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = join(HOME, ".config");
+  try {
+    expect(prefs()).toEqual({});
+    put(".config/vibed/prefs.json", { id: "original", share: true });
+    expect(prefs()).toEqual({ id: "original", share: false });
+    put(".config/vibeyear/prefs.json", { id: "recent", share: true });
+    expect(prefs()).toEqual({ id: "recent", share: false });
+    savePrefs({ id: "recent", share: true });
+    expect(prefs()).toEqual({ id: "recent", share: true });
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+  }
 });
 
 test("claude: dedupes streamed lines, reads prompts, tools, interrupts, slash commands and history", () => {
@@ -123,10 +182,10 @@ test("claude: dedupes streamed lines, reads prompts, tools, interrupts, slash co
   expect(data.words.interrupts).toBe(1);
   expect(data.words.absolutelyRight).toBe(1);
   expect(data.slash["/clear"]).toBe(1);
-  expect(data.tools.Edit).toBe(3); // Claude Edit + Codex apply_patch + OpenCode edit
+  expect(data.tools.Edit).toBe(4); // Claude Edit + Codex apply_patch + OpenCode edit + Antigravity edit_file
   expect(data.commands.git).toBe(1);
-  expect(data.commands.bun).toBe(1);
-  expect(data.languages.TypeScript).toBe(1);
+  expect(data.commands.bun).toBe(2); // Claude + Grok
+  expect(data.languages.TypeScript).toBe(2); // Claude + Antigravity
   expect(a.cost).toBeGreaterThan(0);
 });
 
@@ -140,7 +199,7 @@ test("codex: token totals counted once, injected context ignored, patches counte
   expect(data.commands.npm).toBe(1);
 });
 
-test("gemini, opencode, copilot, kimi and cline are read", () => {
+test("gemini, opencode, copilot, kimi, cline, antigravity, junie and grok are read", () => {
   expect(data.agents.gemini.usage).toMatchObject({ input: 300, cacheRead: 200, output: 70 });
   expect(data.agents.gemini.prompts).toBe(1);
   expect(data.agents.opencode.usage).toMatchObject({ input: 100, output: 40, cacheRead: 1000 });
@@ -152,17 +211,23 @@ test("gemini, opencode, copilot, kimi and cline are read", () => {
   expect(data.agents.kimi.prompts).toBe(1);
   expect(data.agents.cline.usage.input).toBe(300);
   expect(data.agents.cline.prompts).toBe(1);
+  expect(data.agents.antigravity.usage).toMatchObject({ input: 400, output: 80, cacheRead: 1200 });
+  expect(data.agents.antigravity.prompts).toBe(1);
+  expect(data.agents.junie.usage).toMatchObject({ input: 250, output: 50, cacheRead: 100 });
+  expect(data.agents.junie.prompts).toBe(1);
+  expect(data.agents.grok.usage).toMatchObject({ input: 600, output: 90, cacheRead: 200 });
+  expect(data.agents.grok.prompts).toBe(1);
 });
 
 test("stats: words, hours, projects and archetype", () => {
-  expect(stats.totals.prompts).toBe(8);
-  expect(stats.words.please).toBeGreaterThanOrEqual(2);
+  expect(stats.totals.prompts).toBe(11);
+  expect(stats.words.please).toBeGreaterThanOrEqual(3);
   expect(stats.words.thanks).toBeGreaterThanOrEqual(2);
   expect(stats.words.why).toBe(1);
   expect(stats.hours[23]).toBe(1);
   expect(stats.projects.map((p: any) => p.name)).toContain("app");
-  expect(stats.agents.length).toBe(7);
-  expect(stats.archetype.id).toBe("polite"); // 4 of 8 prompts say please or thanks
+  expect(stats.agents.length).toBe(10);
+  expect(stats.archetype.id).toBe("polite"); // 5 of 11 prompts say please or thanks
   expect(stats.totals.linesAdded).toBeGreaterThan(0);
   // nothing from 2025 leaks in
   expect(stats.days.every((d: any) => d.date.startsWith("2026"))).toBe(true);

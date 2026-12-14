@@ -26,7 +26,60 @@ export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "
 
 export const shortDate = (iso: string) => {
   const [, m, d] = iso.split("-").map(Number);
-  return `${MONTHS[m - 1]} ${d}`;
+  return m >= 1 && m <= 12 && Number.isFinite(d) ? `${MONTHS[m - 1]} ${d}` : iso;
+};
+
+/** "3%" / "0.4%" from the fraction of people below you (0–1). */
+export const topPctNum = (p: number) => {
+  const v = (1 - p) * 100;
+  return (v < 1 ? Math.max(0.1, Math.round(v * 10) / 10) : Math.max(1, Math.round(v))) + "%";
+};
+
+/** "Top 3%" from the fraction of people below you (0–1). */
+export const topPct = (p: number) => "Top " + topPctNum(p);
+
+/** Accent color at `t` brightness over dark gray/black (sequential ramp of one hue). */
+export const shade = (hex: string, t: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.round(20 + (v - 20) * t);
+  return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+};
+
+const rampCache = new Map<string, readonly string[]>();
+/** 5-step sequential heatmap palette for an accent color (cached). */
+export const accentRamp = (hex: string): readonly string[] => {
+  let hit = rampCache.get(hex);
+  if (!hit) {
+    hit = ["#141414", shade(hex, 0.3), shade(hex, 0.52), shade(hex, 0.76), hex];
+    rampCache.set(hex, hit);
+  }
+  return hit;
+};
+
+/** Formats seconds as m:ss (e.g. 65 → "1:05"). */
+export const formatTime = (sec: number) => {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** HTML-escapes text for safe interpolation into markup and attributes. */
+export const escHTML = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+let regionNames: Intl.DisplayNames | null | undefined;
+/** Two-letter ISO region code → English country name (cached DisplayNames instance). */
+export const countryName = (code: string) => {
+  if (regionNames === undefined) {
+    try {
+      regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+    } catch {
+      regionNames = null;
+    }
+  }
+  try {
+    return regionNames?.of(code) || code;
+  } catch {
+    return code;
+  }
 };
 
 export function duration(ms: number) {

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" />
-    <title>Privacy · vibed</title>
-    <meta name="description" content="What vibed reads, what stays on your machine, and the anonymous numbers it shares only if you say yes." />
+    <title>Privacy · yearin.ai</title>
+    <meta name="description" content="What yearin.ai reads, what stays on your machine, and the anonymous numbers it shares only if you say yes." />
     <link rel="canonical" href="%SITE_URL%/privacy" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
@@ -15,8 +15,8 @@
   </head>
   <body class="doc-page">
     <header class="nav">
-      <a class="brand" href="/" aria-label="vibed, 2026 edition">
-        <span class="px word">vibed</span>
+      <a class="brand" href="/" aria-label="yearin.ai, 2026 edition">
+        <span class="px word">yearin.ai</span>
         <span class="px tag">2026</span>
       </a>
       <a class="gh" href="%REPO_URL%" rel="noopener">
@@ -27,31 +27,31 @@
     <main class="doc">
       <p class="eyebrow px">Privacy</p>
       <h1 class="px">Your year stays yours.</h1>
-      <p class="lead">vibed reads your agents' history on your computer and never uploads it. If, and only if, you say yes, it sends a handful of rounded, anonymous numbers so you can see how your year compares with everyone else's.</p>
+      <p class="lead">yearin.ai reads your agents' history on your computer and never uploads it. You can compare anonymous totals and separately choose to publish a recap. Both are optional.</p>
 
       <div class="tldr">
-        <div><b class="px">On your machine</b><span>Prompts, code, files, projects, your stats page and your video.</span></div>
-        <div><b class="px">Shared if you say yes</b><span>Rounded totals and percentages, plus your country. No account, no IP.</span></div>
-        <div><b class="px">Your call, always</b><span><code>--no-share</code> never sends. <code>--forget</code> deletes what you sent.</span></div>
+        <div><b class="px">On your machine</b><span>Prompts, code, file names, projects and the full version of your recap.</span></div>
+        <div><b class="px">Shared if you say yes</b><span>Anonymous rankings or a public page anyone with the link can view.</span></div>
+        <div><b class="px">Your call, always</b><span><code>--no-share</code> never sends. <code>--forget</code> removes your ranking. <code>--unpublish</code> removes your page.</span></div>
       </div>
 
       <section>
         <h2>1. What happens on your computer</h2>
-        <p><code>npx vibed</code> reads the log files and databases your AI coding agents already keep on disk (for example <code>~/.claude/projects</code>, <code>~/.codex/sessions</code> or OpenCode's database), computes your stats on your machine and serves your page on <code>localhost</code>. Your browser draws and encodes the video. None of this involves a server.</p>
-        <p>vibed writes two small files on your computer:</p>
+        <p><code>npx yearin.ai</code> reads the log files and databases your AI coding agents already keep on disk (for example <code>~/.claude/projects</code>, <code>~/.codex/sessions</code> or OpenCode's database), computes your stats on your machine and serves your page on <code>localhost</code>. Your browser draws and encodes the video. None of this involves a server.</p>
+        <p>yearin.ai stores these files locally.</p>
         <ul>
-          <li><code>~/.cache/vibed/&lt;year&gt;.json</code>: a cache of per-file counts so the next run is faster. It includes your most repeated short prompts (like "commit + push") because the page shows your catchphrase. Delete it any time, or use <code>--no-cache</code>.</li>
-          <li><code>~/.config/vibed/prefs.json</code>: your answer to the sharing question, a random install id (only if you share) and the last result, so the same numbers aren't sent twice.</li>
+          <li><code>~/.cache/yearin.ai/&lt;year&gt;.json</code>: a cache of per-file counts so the next run is faster. It includes your most repeated short prompts (like "commit + push") because the page shows your catchphrase. Delete it any time, or use <code>--no-cache</code>.</li>
+          <li><code>~/.config/yearin.ai/prefs.json</code>: your answer to the sharing question, a random install id (only if you share) and the last result, so the same numbers aren't sent twice.</li>
         </ul>
       </section>
 
       <section>
-        <h2>2. The question</h2>
-        <p>Before reading anything, vibed asks which agents to include and whether to compare your year with everyone. The answer is preselected as yes, both answers are one key away, and pressing <kbd>d</kbd> lists every field before you decide. vibed remembers what you chose and uses it as the default next time.</p>
+        <h2>2. Anonymous comparison</h2>
+        <p>Before reading anything, yearin.ai asks which agents to include and whether to compare your year with everyone. The answer is preselected as yes, both answers are one key away, and pressing <kbd>d</kbd> lists every field before you decide. yearin.ai remembers what you chose and uses it as the default next time.</p>
         <ul>
-          <li><code>npx vibed --no-share</code>: nothing is ever sent.</li>
-          <li><code>npx vibed --share</code>: share without being asked.</li>
-          <li>Non-interactive runs (<code>--json</code>, CI, piped output) never share unless you pass <code>--share</code>.</li>
+          <li><code>npx yearin.ai --no-share</code>: nothing is ever sent.</li>
+          <li><code>npx yearin.ai --share</code>: share without being asked.</li>
+          <li>Non-interactive runs never publish a page unless you pass <code>--publish</code>.</li>
         </ul>
       </section>
 
@@ -67,8 +67,7 @@
               <tr><td>Agents and models, with token counts</td><td>claude-code · claude-opus-5-5</td><td>Which tools people use. Only well-known public names; anything else is sent as "other".</td></tr>
               <tr><td>Top tools and languages, as percentages</td><td>Shell 60% · TypeScript 40%</td><td>Global charts. Only tool families (Shell, Edit…) and known languages.</td></tr>
               <tr><td>Hour, weekday and month mix, as percentages</td><td>[0, 1, 0, …]</td><td>"When does the world code" charts.</td></tr>
-              <tr><td>Habits per 100 prompts</td><td>please 1.2 · why 5.1</td><td>Fun global facts.</td></tr>
-              <tr><td>Your title, vibed version, year</td><td>The Token Whale · 2026.0.0</td><td>Title stats and compatibility.</td></tr>
+              <tr><td>Your title, yearin.ai version, year</td><td>The Token Whale · 2026.0.0</td><td>Title stats and compatibility.</td></tr>
               <tr><td>Two one-way hashes</td><td>9f2c… (64 hex)</td><td>To update your entry instead of adding a new one. See below.</td></tr>
             </tbody>
           </table>
@@ -88,12 +87,12 @@
 
       <section>
         <h2>5. Where it goes and what is stored</h2>
-        <p>The API is a Cloudflare Worker and the numbers live in a Cloudflare D1 (SQLite) database, both run by vibed on Cloudflare's network. The code is in <a href="%REPO_URL%/tree/main/worker" rel="noopener">worker/</a>.</p>
+        <p>The API is a Cloudflare Worker and the numbers live in a Cloudflare D1 (SQLite) database, both run by yearin.ai on Cloudflare's network. The code is in <a href="%REPO_URL%/tree/main/worker" rel="noopener">worker/</a>.</p>
         <ul>
-          <li><b>Stored:</b> one row per person and year with the fields above, the re-keyed hashes, the day of the last update (not the time), and your country as two letters (for example <code>ES</code>). Cloudflare derives the country from the connection; vibed never sees or stores your IP.</li>
+          <li><b>Stored:</b> one row per person and year with the fields above, the re-keyed hashes, the day of the last update (not the time), and your country as two letters (for example <code>ES</code>). Cloudflare derives the country from the connection; yearin.ai never sees or stores your IP.</li>
           <li><b>Not stored:</b> IP address, user agent, exact time, anything not listed above. Request logs are turned off. Your IP is only used, hashed and in memory, to rate-limit requests, and is then discarded.</li>
-          <li><b>Not served:</b> no endpoint returns anyone's row. You get your own percentiles back, and <code>/api/v1/global</code> returns totals only.</li>
-          <li><b>Not sent twice:</b> if your numbers haven't changed, vibed doesn't send them again for 12 hours and reuses your last rank. A new run with new numbers updates your entry.</li>
+          <li><b>Not served:</b> no endpoint returns an individual ranking entry. You get your own percentiles back, and <code>/api/v1/global</code> returns totals only.</li>
+          <li><b>Not sent twice:</b> if your numbers haven't changed, yearin.ai doesn't send them again for 12 hours and reuses your last rank. A new run with new numbers updates your entry.</li>
         </ul>
       </section>
 
@@ -103,24 +102,33 @@
       </section>
 
       <section>
-        <h2>7. Change your mind</h2>
+        <h2>7. Publish a recap</h2>
+        <p>After your stats are ready, choose Publish or use <code>--publish</code> to create a public link. The default is Skip, even if you join the rankings. Skipping leaves earlier publications unchanged. Anyone with the link can view or download the public video. The link uses a random UUID and needs no account.</p>
+        <p>We store your title, token counts, prompt counts, sessions, active time, streak, lines of code, agent totals, tool categories, languages and activity by date, hour and weekday in a separate Cloudflare D1 table. The preview image includes your title, token count, prompts, active days and activity calendar. Your activity patterns may be recognizable.</p>
+        <p>We leave out prompt text, projects, commands, model names, costs, location and ranking data. Each visitor’s browser renders the video from the published numbers. Your local video file stays on your device.</p>
+        <p>Keep the edit key in <code>~/.config/yearin.ai/recap-&lt;year&gt;-&lt;site hash&gt;.json</code> private. The server stores its hash. You need that file to update or delete your page. Publishing again from the same installation for the same year updates the link.</p>
+      </section>
+
+      <section>
+        <h2>8. Change your mind</h2>
         <ul>
-          <li><code>npx vibed --forget</code> deletes your entry for the year (found by your install id, or by your history if you lost it) and turns sharing off on that machine.</li>
-          <li><code>npx vibed --no-share</code> keeps sharing off for that run; answering "No thanks" makes it the default.</li>
+          <li><code>npx yearin.ai --unpublish -y 2026</code> removes the page and image for 2026. Other sites may keep copies of previews or downloads.</li>
+          <li><code>npx yearin.ai --forget</code> deletes your ranking entry for the year (found by your install id, or by your history if you lost it) and turns sharing off on that machine.</li>
+          <li><code>npx yearin.ai --no-share</code> keeps sharing off for that run; answering "No thanks" makes it the default.</li>
           <li>Entries are kept to build each year's rankings. Nothing in them points back to you.</li>
         </ul>
       </section>
 
       <section>
-        <h2>8. Questions</h2>
-        <p>The whole thing is open: <a href="%REPO_URL%" rel="noopener">read the code</a> or open an issue there. vibed is a project by <a href="https://midu.dev" rel="noopener">midudev</a>.</p>
-        <p class="updated">Last updated November 27, 2026.</p>
+        <h2>9. Questions</h2>
+        <p>The whole thing is open: <a href="%REPO_URL%" rel="noopener">read the code</a> or open an issue there. yearin.ai is a project by <a href="https://midu.dev" rel="noopener">midudev</a>.</p>
+        <p class="updated">Last updated December 14, 2026.</p>
       </section>
     </main>
 
     <footer class="foot doc-foot">
       <div class="foot-bottom">
-        <a class="px" href="/">npx vibed</a>
+        <a class="px" href="/">npx yearin.ai</a>
         <span>2026 edition · MIT</span>
         <span class="legal">Not affiliated with Anthropic, OpenAI, Google, GitHub, Cursor or any agent shown.</span>
       </div>

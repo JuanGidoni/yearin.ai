@@ -1,22 +1,22 @@
 // Optional, anonymous comparison with everyone else. Nothing is sent unless the person says yes (or passes
 // --share). What leaves the machine is built here and only here:
 //   · no prompts, code, commands, slash commands, file, folder or project names, ever
-//   · no machine, account or network identifiers; the server stores no IP, no country, no exact time
+//   · the server keeps a two-letter country code for rankings, without storing IPs or exact times
 //   · numbers rounded to 3 significant digits, distributions as percentages
 //   · two hashes to recognize the same person on a re-run without knowing who they are (see `ids`)
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { home } from "./fsutil.ts";
+import { home, writeAtomicJSON } from "./fsutil.ts";
 import type { Stats, Global } from "../shared/types.ts";
 import { MODEL_RX, TOOL_FAMILIES, LANGUAGES } from "../shared/known.ts";
 import { normModel } from "./prices.ts";
 
-declare const VIBED_API: string;
-/** API origin, set at build time (VIBED_API_URL) or at run time with the same variable. */
-export const API = (process.env.VIBED_API_URL || (typeof VIBED_API === "string" ? VIBED_API : "")).replace(/\/+$/, "");
+declare const YEARIN_AI_API: string;
+/** API origin, set at build time (YEARIN_AI_API_URL) or at run time with the same variable. */
+export const API = (process.env.YEARIN_AI_API_URL || (typeof YEARIN_AI_API === "string" ? YEARIN_AI_API : "")).replace(/\/+$/, "");
 
-const dir = () => join(process.env.XDG_CONFIG_HOME || home(".config"), "vibed");
+const prefsFile = (name = "yearin.ai") => join(process.env.XDG_CONFIG_HOME || home(".config"), name, "prefs.json");
 export interface Prefs {
   id?: string;
   share?: boolean;
@@ -24,17 +24,20 @@ export interface Prefs {
   last?: { hash: string; at: number; global: Global };
 }
 export function prefs(): Prefs {
-  try {
-    return JSON.parse(readFileSync(join(dir(), "prefs.json"), "utf8"));
-  } catch {
-    return {};
+  for (const name of ["yearin.ai", "vibeyear", "vibed"]) {
+    try {
+      const p: Prefs = JSON.parse(readFileSync(prefsFile(name), "utf8"));
+      // Keep --forget working across renames, without carrying consent to a new domain.
+      if (name !== "yearin.ai") return { id: p.id, share: false };
+      return p;
+    } catch (e: any) {
+      if (e.code !== "ENOENT") break;
+    }
   }
+  return {};
 }
 export function savePrefs(p: Prefs) {
-  try {
-    mkdirSync(dir(), { recursive: true });
-    writeFileSync(join(dir(), "prefs.json"), JSON.stringify(p, null, 2), { mode: 0o600 });
-  } catch {}
+  writeAtomicJSON(prefsFile(), p, true);
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -48,29 +51,38 @@ const shares = (xs: number[]) => {
   const sum = xs.reduce((a, b) => a + b, 0);
   return xs.map((x) => (sum ? Math.round((x / sum) * 100) : 0));
 };
-const per100 = (n: number, prompts: number) => (prompts ? Math.round((n / prompts) * 1000) / 10 : 0);
 
 const DAY = 86400000;
 /**
  * Two one-way hashes, both re-keyed by the server with a secret before storage:
- * · `id`: a random UUID that only lives in ~/.config/vibed/prefs.json (not derived from the machine or account)
- * · `anchor`: the person's first active days of the year that are over 45 days old (date + prompt count);
- *   history that can no longer change, so a re-run that lost its prefs still updates the same entry.
+ * · `id`: a random UUID that only lives in ~/.config/yearin.ai/prefs.json (not derived from the machine or account)
+ * · `anchor`: the ids of the person's first sessions of the year that started over 45 days ago. Agents give every
+ *   session a random id that never leaves the machine (a public recap shows dates and counts, never these), and that
+ *   history can no longer change, so a re-run that lost its prefs still updates the same entry.
+ * The `vibed-id` prefix predates the rename to yearin.ai: changing it would orphan the entries already stored.
  */
-export function ids(s: Stats, rawId: string) {
-  const cutoff = new Date(Date.now() - 45 * DAY).toISOString().slice(0, 10);
-  const early = s.days.filter((d) => d.date < cutoff && d.prompts > 0).slice(0, 10);
+export function ids(rawId: string, year: number, sessions: Record<string, { start: number }> = {}) {
+  const cutoff = Date.now() - 45 * DAY;
+  const early = Object.entries(sessions)
+    .filter(([, x]) => x.start < cutoff)
+    .sort((a, b) => a[1].start - b[1].start || (a[0] < b[0] ? -1 : 1))
+    .slice(0, 10)
+    .map(([key]) => key);
   return {
     id: sha(`vibed-id:${rawId}`),
-    anchor: early.length >= 5 ? sha(`vibed-anchor:${s.year}:${early.map((d) => `${d.date}=${d.prompts}`).join(",")}`) : null,
+    anchor: early.length >= 3 ? sha(`yearin-anchor:2:${year}:${early.join("\n")}`) : null,
   };
 }
+export type Ids = ReturnType<typeof ids>;
 
 /** Exactly what is sent. */
-export function payload(s: Stats, version: string, rawId: string) {
+export function payload(s: Stats, version: string, who: Ids) {
   const t = s.totals;
   const months = Array(12).fill(0);
-  for (const d of s.days) months[Number(d.date.slice(5, 7)) - 1] += d.tokens;
+  for (const d of s.days) {
+    const m = Number(d.date.slice(5, 7)) - 1;
+    if (m >= 0 && m < 12) months[m] += d.tokens;
+  }
   // only well-known names: a custom tool or internal model name could point at a company or a person
   const top = (xs: { name: string; count: number }[], allowed: string[], n: number) => {
     const known = xs.filter((x) => allowed.includes(x.name));
@@ -85,7 +97,7 @@ export function payload(s: Stats, version: string, rawId: string) {
   }
   return {
     v: 2,
-    ...ids(s, rawId),
+    ...who,
     version,
     year: s.year,
     tokens: round3(t.tokens),
@@ -107,15 +119,6 @@ export function payload(s: Stats, version: string, rawId: string) {
     hourShares: shares(s.hours),
     weekdayShares: shares(s.weekdays),
     monthShares: shares(months),
-    rates: {
-      please: per100(s.words.please + s.words.thanks, t.prompts),
-      sorry: per100(s.words.sorry, t.prompts),
-      swears: per100(s.words.swears, t.prompts),
-      interrupts: per100(s.words.interrupts, t.prompts),
-      why: per100(s.words.why, t.prompts),
-      fix: per100(s.words.fix, t.prompts),
-      absolutelyRight: per100(s.words.absolutelyRight, t.prompts),
-    },
   };
 }
 export type Payload = ReturnType<typeof payload>;
@@ -148,8 +151,8 @@ export async function compare(body: Payload, p: Prefs): Promise<Global | null> {
 
 export const installId = (p: Prefs) => p.id || randomUUID();
 
-/** Deletes what this person shared for a year (matched by their id or early-history hash). */
-export async function forget(year: number, idHashes: { id: string; anchor: string | null }): Promise<number | null> {
+/** Deletes what this person shared for a year (matched by their id or first-sessions hash). */
+export async function forget(year: number, idHashes: Ids): Promise<number | null> {
   if (!API) return null;
   try {
     const res = await fetch(`${API}/api/v1/share`, {

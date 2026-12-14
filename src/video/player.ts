@@ -16,6 +16,8 @@ export class Player {
   private actx: AudioContext | null = null;
   private gain: GainNode | null = null;
   private src: AudioBufferSourceNode | null = null;
+  private audioSeq = 0;
+  private ro: ResizeObserver;
   private startAt = 0;
   private wall = 0;
   private raf = 0;
@@ -24,7 +26,8 @@ export class Player {
   constructor(public canvas: HTMLCanvasElement, public stats: Stats, public opts: VideoOptions) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
     this.rebuild();
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas);
     this.resize();
   }
 
@@ -33,7 +36,7 @@ export class Player {
     this.tl = buildTimeline(this.stats, this.opts);
     const summary = this.tl.scenes.find((s) => s.id === "summary");
     this.poster = summary ? summary.start + 3.2 : this.tl.duration / 2;
-    this.music = renderMusic(this.opts.music, this.tl.duration, this.tl.cues).catch(() => null);
+    this.music = renderMusic(this.opts.music, this.tl).catch(() => null);
     if (at >= 0) this.pos = Math.min(this.tl.duration - 0.01, at * this.tl.duration);
     else this.pos = this.poster;
     if (this.playing) this.restartAudio();
@@ -116,10 +119,11 @@ export class Player {
 
   private async restartAudio() {
     this.stopAudio();
+    const seq = this.audioSeq;
     // a suspended context (no user gesture yet) has a frozen clock: run on the wall clock instead
     if (!this.actx || !this.gain || this.actx.state !== "running") return;
     const buf = await this.music;
-    if (!buf || !this.playing) return;
+    if (seq !== this.audioSeq || !buf || !this.playing || !this.actx || !this.gain) return;
     const src = this.actx.createBufferSource();
     src.buffer = buf;
     src.connect(this.gain);
@@ -128,6 +132,7 @@ export class Player {
     this.src = src;
   }
   private stopAudio() {
+    this.audioSeq++;
     try {
       this.src?.stop();
     } catch {}
@@ -153,6 +158,13 @@ export class Player {
     this.muted = m;
     if (this.gain) this.gain.gain.value = m ? 0 : 1;
     if (!m && this.playing) this.ensureAudio();
+  }
+  destroy() {
+    this.pause();
+    this.ro.disconnect();
+    this.actx?.close().catch(() => {});
+    this.actx = null;
+    this.gain = null;
   }
 
 }

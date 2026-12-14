@@ -44,7 +44,7 @@ export function demoStats(year = 2026): Stats {
     agents: [
       { id: "claude", name: "Claude Code", tokens: 3_290_000_000, cost: 1_604, prompts: Math.round(prompts * 0.58), sessions: 512, messages: 61_000, toolCalls: 40_100, first: 0, last: 0 },
       { id: "codex", name: "Codex", tokens: 1_020_000_000, cost: 512, prompts: Math.round(prompts * 0.24), sessions: 240, messages: 24_000, toolCalls: 15_200, first: 0, last: 0 },
-      { id: "gemini", name: "Gemini CLI", tokens: 341_000_000, cost: 189, prompts: Math.round(prompts * 0.1), sessions: 101, messages: 8_900, toolCalls: 4_100, first: 0, last: 0 },
+      { id: "antigravity", name: "Antigravity", tokens: 341_000_000, cost: 189, prompts: Math.round(prompts * 0.1), sessions: 101, messages: 8_900, toolCalls: 4_100, first: 0, last: 0 },
       { id: "opencode", name: "OpenCode", tokens: 161_000_000, cost: 113, prompts: Math.round(prompts * 0.08), sessions: 59, messages: 4_500, toolCalls: 1_820, first: 0, last: 0 },
     ],
     models: [

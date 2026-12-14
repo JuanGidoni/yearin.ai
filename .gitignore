@@ -14,12 +14,13 @@ site/dist
 .dev.vars.*
 .claude/settings.local.json
 
-# Cloudflare: local D1, KV and build state from `wrangler dev`
+# Cloudflare: local D1, KV and build state from `wrangler dev` / `cf dev`
 .wrangler
+.cloudflare
 
 # personal data: stats exported with --out and the videos you download
 stats.json
-vibed-*.json
+yearin.ai-*.json
 *.mp4
 *.webm
 

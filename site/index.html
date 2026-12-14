@@ -5,12 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" />
-    <title>vibed — share your year with AI agents</title>
-    <meta name="description" content="One command turns your local Claude Code, Codex, Gemini CLI, Cursor, OpenCode and Copilot history into stats and a 9:16 video to share. Runs on your machine; nothing is uploaded unless you say so." />
-    <meta property="og:title" content="vibed — share your year with AI agents" />
-    <meta property="og:description" content="npx vibed · stats and a video of your year with AI coding agents. Runs on your machine." />
+    <title>Your year in AI. — yearin.ai</title>
+    <meta name="description" content="Discover how AI shaped your 2026. Turn your Claude Code, Codex, Grok Build (Cursor) and other coding agent history into stats and a video to share. Runs locally." />
+    <meta property="og:site_name" content="yearin.ai" />
+    <meta property="og:title" content="Your year in AI." />
+    <meta property="og:description" content="Discover how AI shaped your 2026. Run npx yearin.ai to turn your coding agent history into stats and a video to share." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="%SITE_URL%/og.png" />
+    <meta property="og:image:alt" content="yearin.ai — Your year in AI. Run npx yearin.ai to get your 2026 recap." />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:url" content="%SITE_URL%/" />
@@ -25,8 +27,8 @@
   </head>
   <body>
     <header class="nav">
-      <a class="brand" href="/" aria-label="vibed, 2026 edition">
-        <span class="px word">vibed</span>
+      <a class="brand" href="/" aria-label="yearin.ai, 2026 edition">
+        <span class="px word">yearin.ai</span>
         <span class="px tag">2026</span>
       </a>
       <a class="gh" href="%REPO_URL%" rel="noopener">
@@ -38,14 +40,15 @@
     <main>
       <section class="hero">
         <!--TILES-->
-        <h1 class="px">Share your year with <span class="hl">AI&nbsp;agents</span>.<span class="caret" aria-hidden="true"></span></h1>
-        <p class="lede">One command reads the local history of Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more, and turns it into stats and a 9:16 video to share.</p>
+        <h1 class="px">Your year <span class="ending">in <span class="hl">AI</span>.<span class="caret" aria-hidden="true"></span></span></h1>
+        <p class="lede">Discover how AI shaped your 2026.</p>
+        <p class="summary">Turn your local history from Claude Code, Codex, Grok Build (Cursor) and more into stats and a video to share.</p>
         <div class="cmd" id="cmd">
           <span class="prompt px" aria-hidden="true">$</span>
-          <code class="px" id="cmd-text">npx vibed</code>
+          <code class="px" id="cmd-text">npx yearin.ai</code>
           <button class="copy-btn" id="copy" type="button" aria-label="Copy command">Copy</button>
         </div>
-        <p class="fine">Runs on your machine. Nothing is uploaded unless you say so. Node 18+.</p>
+        <p class="fine">Runs locally with Node.js 24+. You choose what to share.</p>
       </section>
 
       <section class="watch" id="watch">
@@ -60,7 +63,7 @@
               <canvas id="demo" width="270" height="480" aria-label="Demo video with sample data"></canvas>
               <button class="sound" id="sound" type="button" aria-pressed="false">Sound off</button>
             </div>
-            <figcaption>Sample data · yours comes from <code>npx vibed</code></figcaption>
+            <figcaption>Sample data · yours comes from <code>npx yearin.ai</code></figcaption>
           </figure>
           <div class="studio">
             <p class="label px">Soundtrack</p>
@@ -69,9 +72,7 @@
               <label><input type="radio" name="track" value="neon" /><span>Neon</span></label>
               <label><input type="radio" name="track" value="none" /><span>Off</span></label>
             </div>
-            <p class="label px">Your handle</p>
-            <label class="handle"><span class="px">@</span><input id="demo-handle" placeholder="you" maxlength="20" autocomplete="off" spellcheck="false" /></label>
-            <p class="hint">Type it and the video jumps to your card.</p>
+            <p class="hint">After generating your recap, choose Publish in the terminal to get a link with a personalized preview.</p>
           </div>
         </div>
       </section>
@@ -79,46 +80,42 @@
       <section class="band">
         <h2>Reads every agent you use</h2>
         <ul class="agents">
-          <li data-agent="claude"><span class="logo" aria-hidden="true"></span>Claude Code</li>
-          <li data-agent="codex"><span class="logo" aria-hidden="true"></span>Codex</li>
-          <li data-agent="gemini"><span class="logo" aria-hidden="true"></span>Gemini CLI</li>
-          <li data-agent="cursor"><span class="logo" aria-hidden="true"></span>Cursor</li>
-          <li data-agent="opencode"><span class="logo" aria-hidden="true"></span>OpenCode</li>
-          <li data-agent="copilot"><span class="logo" aria-hidden="true"></span>Copilot CLI</li>
-          <li data-agent="amp"><span class="logo" aria-hidden="true"></span>Amp</li>
-          <li data-agent="droid"><span class="logo" aria-hidden="true"></span>Droid</li>
-          <li data-agent="qwen"><span class="logo" aria-hidden="true"></span>Qwen Code</li>
-          <li data-agent="kimi"><span class="logo" aria-hidden="true"></span>Kimi Code</li>
-          <li data-agent="pi"><span class="logo" aria-hidden="true"></span>Pi</li>
-          <li data-agent="goose"><span class="logo" aria-hidden="true"></span>Goose</li>
-          <li data-agent="cline"><span class="logo" aria-hidden="true"></span>Cline</li>
-          <li data-agent="roo"><span class="logo" aria-hidden="true"></span>Roo Code</li>
-          <li data-agent="kilo"><span class="logo" aria-hidden="true"></span>Kilo Code</li>
-          <li data-agent="openclaw"><span class="logo" aria-hidden="true"></span>OpenClaw</li>
+          <li data-agent="claude"><span class="logo" aria-hidden="true"></span><span class="name">Claude Code</span></li>
+          <li data-agent="codex"><span class="logo" aria-hidden="true"></span><span class="name">Codex</span></li>
+          <li data-agent="antigravity"><span class="logo" aria-hidden="true"></span><span class="name">Antigravity</span></li>
+          <li data-agent="cursor"><span class="logo" aria-hidden="true"></span><span class="name">Grok Build <span class="aka">(Cursor)</span></span></li>
+          <li data-agent="opencode"><span class="logo" aria-hidden="true"></span><span class="name">OpenCode</span></li>
+          <li data-agent="copilot"><span class="logo" aria-hidden="true"></span><span class="name">Copilot CLI</span></li>
+          <li data-agent="grok"><span class="logo" aria-hidden="true"></span><span class="name">Grok</span></li>
+          <li data-agent="gemini"><span class="logo" aria-hidden="true"></span><span class="name">Gemini CLI</span></li>
         </ul>
+        <p class="more-agents">Also reads <b>Amp</b>, <b>Cline</b>, <b>Kilo Code</b>, <b>Qwen Code</b>, <b>Roo Code</b>, <b>Junie</b>, <b>Droid</b>, <b>Goose</b>, <b>Kimi Code</b>, <b>Pi</b> and <b>OpenClaw</b>.</p>
       </section>
 
       <section class="steps">
         <div>
+          <span class="step-ic" data-ic="run" aria-hidden="true"></span>
           <b class="px">01</b>
           <h3>Run it</h3>
-          <p><code>npx vibed</code> in any terminal. No install, no login.</p>
+          <p><button type="button" class="npx" id="npx" aria-label="Copy npx yearin.ai"><code>npx yearin.ai</code></button> in any terminal. No install, no login.</p>
         </div>
         <div>
+          <span class="step-ic" data-ic="read" aria-hidden="true"></span>
           <b class="px">02</b>
           <h3>It reads your year</h3>
           <p>Tokens, cost at API prices, models, streaks, peak hours, tools, languages, habits. Gigabytes of logs in about a second.</p>
         </div>
         <div>
+          <span class="step-ic" data-ic="share" aria-hidden="true"></span>
           <b class="px">03</b>
           <h3>Watch &amp; share</h3>
-          <p>A local page opens with your stats and a vertical video with music. Add your handle and download the MP4. Share your rank if you want to.</p>
+          <p>A local page opens with your stats and a vertical video with music. Download the MP4 or publish your recap with a unique link. No username needed.</p>
         </div>
       </section>
 
       <section class="levels" id="levels">
         <h2 class="px">Which one are you?</h2>
-        <p>Your year ends with a title. vibed checks your habits against twelve of them and gives you the one you beat by the most.</p>
+        <p>Your year ends with a title. yearin.ai checks your habits against twelve of them and gives you the one you beat by the most.</p>
         <div class="select">
           <div class="stage" aria-hidden="true">
             <canvas class="stage-glow" width="1" height="1"></canvas>
@@ -150,11 +147,11 @@
         <div class="private-grid">
           <div>
             <h3>Stays on your machine. Always.</h3>
-            <p>vibed reads the files your agents already keep on disk. Your prompts, code, file and project names never leave your computer. The page runs on <code>localhost</code> and your browser makes the video.</p>
+            <p>yearin.ai reads the files your agents already keep on disk. Your prompts, code, file and project names never leave your computer. The page runs on <code>localhost</code> and your browser makes the video.</p>
           </div>
           <div>
             <h3>Shared only if you say yes.</h3>
-            <p>At the start vibed asks if you want your worldwide and country rank. Say yes and it sends rounded, anonymous totals and percentages (tokens, days, streak, agents, models, habits); your country comes from the connection. No IP or exact time is kept. Say no, or run <code>npx vibed --no-share</code>, and nothing leaves at all. <a href="/privacy">Every detail →</a></p>
+            <p>Compare anonymous totals for a ranking or publish a recap anyone with the link can see. Each is a separate choice. Run <code>npx yearin.ai --no-share</code> to keep everything local. <a href="/privacy">Every detail →</a></p>
           </div>
         </div>
       </section>
@@ -176,10 +173,10 @@
         <a href="#levels">Titles</a>
         <a href="/privacy">Privacy</a>
         <a href="%REPO_URL%" rel="noopener">Source</a>
-        <a href="https://www.npmjs.com/package/vibed" rel="noopener">npm</a>
+        <a href="https://www.npmjs.com/package/yearin.ai" rel="noopener">npm</a>
       </div>
       <div class="foot-bottom">
-        <span class="px">npx vibed</span>
+        <span class="px">npx yearin.ai</span>
         <span>2026 edition · MIT</span>
         <span class="legal">Not affiliated with Anthropic, OpenAI, Google, GitHub, Cursor or any agent shown. Logos belong to their owners.</span>
       </div>

@@ -1,10 +1,10 @@
-import { readdirSync, statSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, statSync, existsSync, readFileSync, mkdirSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { eachLine } from "./lines.ts";
 import { homedir } from "node:os";
 
-// VIBED_HOME points vibed at another home folder (tests, or reading a backup of another machine)
-export const HOME = process.env.VIBED_HOME || homedir();
+// YEARIN_AI_HOME points yearin.ai at another home folder (tests, or reading a backup of another machine)
+export const HOME = process.env.YEARIN_AI_HOME || homedir();
 export const home = (...p: string[]) => join(HOME, ...p);
 export const exists = (p: string) => {
   try {
@@ -53,6 +53,39 @@ export const readJSON = (p: string): any => {
     return JSON.parse(readFileSync(p, "utf8"));
   } catch {
     return undefined;
+  }
+};
+
+/** Atomically writes JSON to `file` with owner-only permissions, cleaning up on failure. */
+export function writeAtomicJSON(file: string, data: unknown, pretty = false): boolean {
+  const tmp = `${file}.${process.pid}.${Date.now()}`;
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data), { mode: 0o600 });
+    renameSync(tmp, file);
+    return true;
+  } catch {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    return false;
+  }
+}
+
+export const safeJSON = (s: unknown): any => {
+  if (typeof s !== "string") return s;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+};
+
+export const safeDecodeURI = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
   }
 };
 
@@ -114,13 +147,14 @@ let sqliteMod: any;
 export async function openSQLite(path: string, label = "Some agent"): Promise<{ all: (sql: string, ...p: any[]) => any[]; close: () => void } | null> {
   if (!exists(path)) return null;
   if (sqliteMod === undefined) {
+    const emit = process.emitWarning;
+    process.emitWarning = (() => {}) as any;
     try {
-      const emit = process.emitWarning;
-      process.emitWarning = (() => {}) as any;
       sqliteMod = await import("node:sqlite");
-      process.emitWarning = emit;
     } catch {
       sqliteMod = null;
+    } finally {
+      process.emitWarning = emit;
     }
   }
   if (!sqliteMod) {

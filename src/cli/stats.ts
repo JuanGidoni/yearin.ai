@@ -1,7 +1,9 @@
 // Turns the raw collected data into the Stats document the web page and the video read.
 import { dayKey, projectName, totalTokens, type Data } from "./collector.ts";
-import type { Stats, Archetype } from "../shared/types.ts";
+import type { Stats } from "../shared/types.ts";
 import { prettyModel } from "../shared/format.ts";
+import { pickArchetype } from "../shared/archetypes.ts";
+export { pickArchetype as archetype };
 
 const top = <T,>(o: Record<string, number>, n: number, map: (k: string, v: number) => T) =>
   Object.entries(o)
@@ -63,7 +65,7 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
   const days = Object.entries(d.days)
     .map(([date, v]) => ({ date, tokens: Math.round(v.tokens), prompts: v.prompts, messages: v.messages, cost: v.cost }))
     .filter((v) => v.tokens > 0 || v.prompts > 0 || v.messages > 0)
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const activeDays = days.length;
 
   // streaks over calendar days
@@ -79,12 +81,15 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
     prev = x.date;
   }
   let current = 0;
-  for (let t = Date.now(); set.has(dayKey(t)) || (current === 0 && set.has(dayKey(t - 86400000))); t -= 86400000) if (set.has(dayKey(t))) current++;
+  const nowDate = new Date();
+  const todayNoon = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 12).getTime();
+  for (let t = todayNoon; set.has(dayKey(t)) || (current === 0 && set.has(dayKey(t - 86400000))); t -= 86400000) if (set.has(dayKey(t))) current++;
   const longestStart = longestEnd ? dayKey(new Date(longestEnd + "T12:00:00").getTime() - (longest - 1) * 86400000) : "";
 
   const busiest = days.reduce<(typeof days)[number] | null>((b, x) => (!b || x.tokens + x.prompts * 1e5 > b.tokens + b.prompts * 1e5 ? x : b), null);
 
-  const hourTotal = d.hours.reduce((a, b) => a + b, 0) || 1;
+  const rawHourTotal = d.hours.reduce((a, b) => a + b, 0);
+  const hourTotal = rawHourTotal || 1;
   const peakHour = d.hours.indexOf(Math.max(...d.hours));
   const night = (d.hours[0] + d.hours[1] + d.hours[2] + d.hours[3] + d.hours[4]) / hourTotal;
   const early = (d.hours[5] + d.hours[6] + d.hours[7] + d.hours[8]) / hourTotal;
@@ -131,7 +136,7 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
     weekdays: d.weekdays,
     streak: { longest, start: longestStart, end: longestEnd, current },
     busiestDay: busiest ? { date: busiest.date, tokens: busiest.tokens, prompts: busiest.prompts } : null,
-    peakHour: hourTotal > 1 ? peakHour : -1,
+    peakHour: rawHourTotal > 0 ? peakHour : -1,
     nightShare: night,
     earlyShare: early,
     weekendShare: weekend,
@@ -151,31 +156,6 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
     archetype: { id: "vibe", title: "", line: "" },
     notes: [...new Set(d.notes)],
   };
-  s.archetype = archetype(s);
+  s.archetype = pickArchetype(s);
   return s;
 }
-
-/** One deterministic persona from the strongest habit. Scores are "how far past the threshold". */
-export function archetype(s: Stats): Archetype {
-  const t = s.totals;
-  const per100 = (n: number) => (t.prompts ? (n / t.prompts) * 100 : 0);
-  const cands: [number, Archetype][] = [
-    [s.nightShare / 0.18, { id: "owl", title: "The Night Owl", line: `${Math.round(s.nightShare * 100)}% of your prompts were sent between midnight and 5 AM.` }],
-    [s.earlyShare / 0.22, { id: "bird", title: "The Early Bird", line: `${Math.round(s.earlyShare * 100)}% of your prompts landed before 9 AM.` }],
-    [s.weekendShare / 0.33, { id: "weekend", title: "The Weekend Warrior", line: `${Math.round(s.weekendShare * 100)}% of your prompts happened on weekends.` }],
-    [s.agents.length / 3.5, { id: "poly", title: "The Polyglot", line: `You worked with ${s.agents.length} different AI agents this year.` }],
-    [s.streak.longest / 30, { id: "streak", title: "The Machine", line: `${s.streak.longest} days in a row. You never stopped.` }],
-    [(s.longestSession?.ms || 0) / (6 * 3600000), { id: "marathon", title: "The Marathoner", line: `Your longest session ran ${Math.round((s.longestSession?.ms || 0) / 3600000)} hours of active work.` }],
-    [per100(s.words.please + s.words.thanks) / 12, { id: "polite", title: "The Diplomat", line: `You said please and thanks ${s.words.please + s.words.thanks} times. The machines will remember.` }],
-    [per100(s.words.interrupts) / 6, { id: "boss", title: "The Director", line: `You stopped your agents ${s.words.interrupts} times to set them straight.` }],
-    [t.prompts ? t.toolCalls / t.prompts / 25 : 0, { id: "delegator", title: "The Delegator", line: `Every prompt set off ${Math.round(t.prompts ? t.toolCalls / t.prompts : 0)} tool calls on average.` }],
-    [t.tokens / 2e9, { id: "whale", title: "The Token Whale", line: `${compact(t.tokens)} tokens. Few people on Earth burned more.` }],
-    [per100(s.words.swears) / 4, { id: "spicy", title: "The Hothead", line: `${s.words.swears} swear words. Your agents have seen things.` }],
-  ];
-  cands.sort((a, b) => b[0] - a[0]);
-  const [score, best] = cands[0];
-  if (score >= 1) return best;
-  return { id: "vibe", title: "The Vibe Coder", line: "Steady prompts, good taste, shipped code." };
-}
-
-const compact = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "K");

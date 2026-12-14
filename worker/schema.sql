@@ -1,4 +1,4 @@
--- Anonymous yearly totals from vibed users who chose to share. One row per person and year.
+-- Anonymous yearly totals from yearin.ai users who chose to share. One row per person and year.
 -- Nothing here identifies anyone: `id` and `anchor` are HMACs (with a secret) of hashes the CLI computed from a
 -- random install id and from immutable early history. No IP, user agent or exact time is stored; the country
 -- (two letters, from Cloudflare) is kept for country rankings, which only open once a country has enough people.
@@ -24,8 +24,7 @@ CREATE TABLE IF NOT EXISTS results (
   archetype TEXT,
   hour_shares TEXT,               -- JSON [24] percentages
   weekday_shares TEXT,            -- JSON [7] percentages
-  month_shares TEXT,              -- JSON [12] percentages
-  rates TEXT                      -- JSON per-100-prompts habits
+  month_shares TEXT               -- JSON [12] percentages
 ) STRICT;
 CREATE INDEX IF NOT EXISTS results_anchor ON results (anchor, year) WHERE anchor IS NOT NULL;
 CREATE INDEX IF NOT EXISTS results_tokens ON results (year, tokens);
@@ -46,3 +45,10 @@ CREATE TABLE IF NOT EXISTS parts (
   PRIMARY KEY (rid, kind, name)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS parts_kind_name ON parts (kind, name);
+
+-- Public recaps are independent from comparison entries. Only the CLI has the edit key.
+CREATE TABLE IF NOT EXISTS recaps (
+  uuid TEXT PRIMARY KEY,
+  owner_hash TEXT NOT NULL,
+  stats TEXT NOT NULL
+) STRICT, WITHOUT ROWID;

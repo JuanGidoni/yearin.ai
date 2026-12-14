@@ -1,6 +1,10 @@
 import { test, expect } from "bun:test";
-import { commandsOf, diffLines, patchLines, toolFamily } from "../src/cli/collector.ts";
-import { prettyModel, compact } from "../src/shared/format.ts";
+import { Collector, commandsOf, diffLines, emptyData, merge, patchLines, toolFamily } from "../src/cli/collector.ts";
+import { buildStats } from "../src/cli/stats.ts";
+import { accentRamp, prettyModel, compact, escHTML, formatTime, shortDate, topPct } from "../src/shared/format.ts";
+import { agentMark, markHTML } from "../src/shared/logos.ts";
+import { buildHeatmap } from "../src/shared/heatmap.ts";
+import { pickArchetype, unlockedAchievements } from "../src/shared/archetypes.ts";
 import { priceOf, normModel } from "../src/cli/prices.ts";
 
 test("commandsOf ignores heredocs, quoted code and env assignments", () => {
@@ -35,4 +39,66 @@ test("compact numbers", () => {
   expect(compact(22_481_841_171)).toBe("22.5B");
   expect(compact(9_999)).toBe("9,999");
   expect(compact(123_456)).toBe("123K");
+});
+
+test("collector resists prototype pollution, unsafe keys and NaN timestamps", () => {
+  const from = new Date(2026, 0, 1).getTime();
+  const to = new Date(2027, 0, 1).getTime();
+  const ts = new Date(2026, 5, 1).getTime();
+  const c = new Collector(from, to);
+  c.prompt("claude", ts, "constructor");
+  c.prompt("claude", ts, "__proto__");
+  c.prompt("claude", ts, "toString");
+  c.tool("claude", "constructor", ts);
+  c.tool("claude", "Bash", ts, { command: "toString && __proto__" });
+  c.session("claude", "bad-ts", NaN);
+  const d = c.finish();
+  expect(({} as any).polluted).toBeUndefined();
+  expect(d.shortPrompts["tostring"]).toBe(1);
+  expect(d.commands["toString"]).toBe(1);
+  expect(d.shortPrompts["constructor"]).toBeUndefined();
+  expect(d.shortPrompts["__proto__"]).toBeUndefined();
+  expect(d.sessions["claude:bad-ts"]).toBeUndefined();
+  const evil = JSON.parse('{"shortPrompts":{"__proto__":{"polluted":1},"ok":2}}');
+  const merged = merge(emptyData(), evil);
+  expect(({} as any).polluted).toBeUndefined();
+  expect(merged.shortPrompts.ok).toBe(2);
+});
+
+test("escHTML, topPct and shortDate edge cases", () => {
+  expect(escHTML(`<img src="x" onerror='alert(1)'>&`)).toBe("&#60;img src=&#34;x&#34; onerror=&#39;alert(1)&#39;&#62;&#38;");
+  expect(topPct(0.97)).toBe("Top 3%");
+  expect(topPct(0.996)).toBe("Top 0.4%");
+  expect(shortDate("2026-03-14")).toBe("Mar 14");
+  expect(shortDate("bad")).toBe("bad");
+  expect(formatTime(0)).toBe("0:00");
+  expect(formatTime(65)).toBe("1:05");
+  expect(formatTime(-5)).toBe("0:00");
+  expect(accentRamp("#ff6b35")).toBe(accentRamp("#ff6b35")); // cached
+});
+
+test("markHTML escapes monogram letters", () => {
+  const html = markHTML(agentMark("custom", "<evil>"));
+  expect(html).not.toContain("><<");
+  expect(html).toContain("&#60;");
+});
+
+test("single-prompt peakHour, NaN guards, heatmap and archetypes", () => {
+  const from = new Date(2026, 0, 1).getTime();
+  const to = new Date(2027, 0, 1).getTime();
+  const ts = new Date(2026, 5, 1, 14, 30).getTime();
+  const c = new Collector(from, to);
+  c.prompt("claude", ts, "hello world");
+  c.usage("claude", "claude-opus-5-5", ts, { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, reasoning: 0 }, { cost: NaN });
+  c.lines(NaN, -5, ts);
+  const s = buildStats(c.finish(), 2026, { claude: "Claude Code" }, 10);
+  expect(s.peakHour).toBe(14);
+  expect(s.totals.linesAdded).toBe(0);
+  expect(s.totals.linesRemoved).toBe(0);
+  expect(Number.isFinite(s.totals.cost)).toBe(true);
+  const hm = buildHeatmap(s);
+  expect(hm.cells.length).toBe(365);
+  expect(hm.monthCols.length).toBe(12);
+  expect(pickArchetype(s).id).toBe("vibe");
+  expect(unlockedAchievements(s).has("vibe")).toBe(true);
 });

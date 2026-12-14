@@ -2,15 +2,15 @@
 // when site/, src/video/ or src/shared/ change.
 //   bun run dev:site            → http://localhost:4173
 //   PORT=5000 bun run dev:site
-import { watch, existsSync, mkdtempSync } from "node:fs";
+import { watch, existsSync, statSync, mkdtempSync } from "node:fs";
 import { join, extname, normalize, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { buildSite, root } from "./build.ts";
 
-const out = mkdtempSync(join(tmpdir(), "vibed-site-"));
+const out = mkdtempSync(join(tmpdir(), "yearin.ai-site-"));
 const port = Number(process.env.PORT) || 4173;
 const clients = new Set<ReadableStreamDefaultController<string>>();
-const RELOAD = `<script>new EventSource("/__reload").onmessage = (e) => e.data === "reload" ? location.reload() : console.error("[vibed] build failed\\n" + e.data);</script>`;
+const RELOAD = `<script>new EventSource("/__reload").onmessage = (e) => e.data === "reload" ? location.reload() : console.error("[yearin.ai] build failed\\n" + e.data);</script>`;
 
 let building: Promise<void> | null = null;
 let again = false;
@@ -75,12 +75,20 @@ Bun.serve({
       );
     }
     // like Cloudflare: /privacy serves privacy.html
-    let rel = url.pathname === "/" ? "/index.html" : url.pathname;
-    if (!extname(rel) && existsSync(join(out, rel + ".html"))) rel += ".html";
-    const path = normalize(join(out, decodeURIComponent(rel)));
-    if (!path.startsWith(out + sep) || !existsSync(path)) return new Response(Bun.file(join(out, "404.html")), { status: 404, headers: { "content-type": TYPES[".html"] } });
+    const rel = url.pathname === "/" ? "/index.html" : url.pathname;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rel);
+    } catch {
+      return new Response("bad request", { status: 400 });
+    }
+    if (decoded.includes("\0")) return new Response("bad request", { status: 400 });
+    let path = normalize(join(out, decoded));
+    if (!path.startsWith(out + sep)) return new Response(Bun.file(join(out, "404.html")), { status: 404, headers: { "content-type": TYPES[".html"] } });
+    if (!extname(path) && existsSync(path + ".html")) path += ".html";
+    if (!existsSync(path) || !statSync(path).isFile()) return new Response(Bun.file(join(out, "404.html")), { status: 404, headers: { "content-type": TYPES[".html"] } });
     return new Response(Bun.file(path), { headers: { "content-type": TYPES[extname(path)] || "application/octet-stream", "cache-control": "no-store" } });
   },
 });
 
-console.log(`\n  vibed landing (dev) → http://localhost:${port}\n  watching site/, src/video/, src/shared/ · Ctrl+C to stop\n`);
+console.log(`\n  yearin.ai landing (dev) → http://localhost:${port}\n  watching site/, src/video/, src/shared/ · Ctrl+C to stop\n`);

@@ -32,7 +32,12 @@ const FAMILY: [RegExp, string][] = [
   [/minimax/, "minimax"],
 ];
 
+const PRICE_KEYS = Object.keys(T);
+const EXCLUDE_NON_CHAT = /(image|audio|tts|realtime|embed|transcribe|search|live)/;
+const SMALL_RX = /(mini|nano|lite)/;
+const familyCache = new Map<string, [number, number, number, number] | null>();
 const cache = new Map<string, [number, number, number, number] | null>();
+
 export function priceOf(model: string): [number, number, number, number] | null {
   let hit = cache.get(model);
   if (hit !== undefined) return hit;
@@ -45,15 +50,22 @@ export function priceOf(model: string): [number, number, number, number] | null 
   }
   if (!hit) {
     // newest priced model of the same family (keys sorted so the highest version wins)
-    const fam = FAMILY.find(([rx]) => rx.test(k));
-    if (fam) {
-      const small = /(mini|nano|lite)/.test(k);
-      const keys = Object.keys(T).filter((x) => fam[0].test(x) && !/(image|audio|tts|realtime|embed|transcribe|search|live)/.test(x) && /(mini|nano|lite)/.test(x) === small);
-      keys.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
-      hit = keys.length ? T[keys[0]] : null;
+    const famIdx = FAMILY.findIndex(([rx]) => rx.test(k));
+    if (famIdx >= 0) {
+      const small = SMALL_RX.test(k);
+      const fk = `${famIdx}:${small ? 1 : 0}`;
+      let fHit = familyCache.get(fk);
+      if (fHit === undefined) {
+        const rx = FAMILY[famIdx][0];
+        const keys = PRICE_KEYS.filter((x) => rx.test(x) && !EXCLUDE_NON_CHAT.test(x) && SMALL_RX.test(x) === small);
+        keys.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+        fHit = keys.length ? T[keys[0]] : null;
+        familyCache.set(fk, fHit);
+      }
+      hit = fHit;
     }
   }
-  cache.set(model, hit);
+  if (cache.size < 1024) cache.set(model, hit);
   return hit;
 }
 

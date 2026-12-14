@@ -24,6 +24,7 @@ export interface Global {
   countryTokens?: number;
 }
 export interface Stats {
+  publicUrl?: string;
   version: 1;
   year: number;
   generatedAt: number;

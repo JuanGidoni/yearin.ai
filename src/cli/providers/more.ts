@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Collector, projectKey, type Usage } from "../collector.ts";
-import { eachJSONL, exists, home, HOME, isInjected, num, openSQLite, readJSON, textOf, ts, walk, type FileTask } from "../fsutil.ts";
+import { eachJSONL, exists, home, isInjected, num, openSQLite, readJSON, safeDecodeURI, safeJSON, textOf, ts, walk, type FileTask } from "../fsutil.ts";
 import type { Provider } from "./types.ts";
 
 const files = (provider: string, roots: string[], test: (n: string, p: string) => boolean, from: number, depth = 6): FileTask[] => {
@@ -168,7 +168,7 @@ export const amp: Provider = {
     const session = th.id || basename(file, ".json");
     const created = ts(th.created);
     const tree = th.env?.initial?.trees?.[0]?.uri;
-    const project = tree ? projectKey(decodeURIComponent(String(tree).replace(/^file:\/\//, ""))) : "";
+    const project = tree ? projectKey(safeDecodeURI(String(tree).replace(/^file:\/\//, ""))) : "";
     const ledger = th.usageLedger?.events;
     for (const m of th.messages) {
       const t = ts(m.meta?.sentAt) || ts(m.usage?.timestamp) || created;
@@ -258,13 +258,16 @@ export const kimi: Provider = {
     });
   },
 };
-const safeJSON = (s: string) => {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return undefined;
-  }
-};
+/** Extracts normalized Usage from common snake_case / camelCase token objects. */
+function extractUsage(u: any): Usage | null {
+  if (!u || typeof u !== "object") return null;
+  const inp = num(u.input_tokens, u.inputTokens, u.prompt_tokens, u.totalInputTokens, u.input);
+  const out = num(u.output_tokens, u.outputTokens, u.completion_tokens, u.totalOutputTokens, u.output);
+  const cr = num(u.cache_read_input_tokens, u.cached_tokens, u.cachedTokens, u.cache_read_tokens, u.cacheReadTokens, u.totalCachedTokens, u.cacheRead);
+  const cw = num(u.cache_creation_input_tokens, u.cache_write_tokens, u.cacheWriteTokens, u.cacheWrite);
+  if (inp + out + cr + cw <= 0) return null;
+  return usage(inp, out, cr, cw, num(u.reasoning_tokens, u.reasoningTokens));
+}
 
 // ─── Goose (sessions.db) ─────────────────────────────────────────────────────────────
 const gooseDirs = () => [home(".local", "share", "goose", "sessions"), home("Library", "Application Support", "goose", "sessions"), home(".local", "share", "Block", "goose", "sessions"), process.env.APPDATA ? join(process.env.APPDATA, "Block", "goose", "data", "sessions") : ""].filter(Boolean);
@@ -352,7 +355,7 @@ export const cline = clineLike("cline", "Cline", "saoudrizwan.claude-dev", [home
 export const roo = clineLike("roo", "Roo Code", "rooveterinaryinc.roo-cline");
 export const kiloExt = clineLike("kilo-ext", "Kilo Code", "kilocode.kilo-code");
 
-// ─── Cursor (editor state database + AI code tracking) ───────────────────────────────
+// ─── Grok Build, formerly Cursor (editor state database + AI code tracking) ───────────────────────────────
 const cursorDir = () =>
   process.platform === "darwin"
     ? home("Library", "Application Support", "Cursor", "User", "globalStorage")
@@ -362,10 +365,10 @@ const cursorDir = () =>
 
 export const cursor: Provider = {
   id: "cursor",
-  name: "Cursor",
+  name: "Grok Build",
   detect: () => exists(join(cursorDir(), "state.vscdb")) || exists(join(home(".cursor"), "ai-tracking", "ai-code-tracking.db")),
   async direct(c) {
-    const db = await openSQLite(join(cursorDir(), "state.vscdb"), "Cursor");
+    const db = await openSQLite(join(cursorDir(), "state.vscdb"), "Grok Build");
     if (db) {
       try {
         const composers = new Map<string, { model: string; t: number }>();
@@ -395,8 +398,8 @@ export const cursor: Provider = {
         db.close();
       }
     }
-    // lines Cursor itself attributes to AI (composer + tab completions)
-    const track = await openSQLite(join(home(".cursor"), "ai-tracking", "ai-code-tracking.db"), "Cursor");
+    // lines Grok Build itself attributes to AI (composer + tab completions)
+    const track = await openSQLite(join(home(".cursor"), "ai-tracking", "ai-code-tracking.db"), "Grok Build");
     if (track) {
       try {
         for (const r of track.all("SELECT fileExtension AS ext, COUNT(*) AS n FROM ai_code_hashes WHERE createdAt >= ? AND createdAt < ? GROUP BY fileExtension", c.from, c.to)) {
@@ -410,4 +413,166 @@ export const cursor: Provider = {
   },
 };
 
-void HOME;
+// ─── Google Antigravity (CLI & IDE conversation transcripts) ─────────────────────────
+export const antigravity: Provider = {
+  id: "antigravity",
+  name: "Antigravity",
+  discover: (from) =>
+    files(
+      "antigravity",
+      [home(".gemini", "antigravity-cli", "brain"), home(".gemini", "antigravity", "brain")],
+      (n) => n === "transcript.jsonl",
+      from,
+      4,
+    ),
+  parse(file, c) {
+    // <appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl
+    const parts = file.split(/[\\/]/);
+    const bi = parts.lastIndexOf("brain");
+    const session = bi >= 0 && parts[bi + 1] ? parts[bi + 1] : basename(dirname(file));
+    eachJSONL(
+      file,
+      (o) => {
+        const t = ts(o.created_at ?? o.timestamp);
+        if (!c.in(t)) return;
+        const type = o.type;
+        const source = o.source;
+        if (type === "USER_INPUT" && source !== "SYSTEM") {
+          const text = textOf(o.content);
+          if (text && !isInjected(text)) c.prompt("antigravity", t, text, { session });
+          return;
+        }
+        if (o.status === "CANCELED" || o.status === "CANCELLED") c.interrupt(t);
+        const inp = num(o.input_tokens);
+        const out = num(o.output_tokens);
+        const cr = num(o.cache_read_tokens);
+        const cw = num(o.cache_write_tokens);
+        const th = num(o.thinking_tokens);
+        if (inp + out + cr + cw > 0) c.usage("antigravity", o.model || "", t, usage(inp, out, cr, cw, th), { session });
+        if (Array.isArray(o.tool_calls)) {
+          for (const tc of o.tool_calls) if (tc?.name) c.tool("antigravity", tc.name, t, tc.args ?? tc.arguments ?? tc.input);
+        }
+        if (source === "MODEL" && typeof o.content === "string" && o.content) c.assistantText(o.content, t);
+      },
+      (head) =>
+        head.includes('"USER_INPUT"') ||
+        head.includes('"PLANNER_RESPONSE"') ||
+        head.includes('"input_tokens"') ||
+        head.includes('"tool_calls"') ||
+        head.includes('"CANCELED"') ||
+        head.includes('"CANCELLED"'),
+    );
+  },
+};
+
+// ─── JetBrains Junie CLI (~/.junie/sessions/<id>/events.jsonl) ───────────────────────
+export const junie: Provider = {
+  id: "junie",
+  name: "Junie",
+  discover: (from) =>
+    files("junie", [process.env.JUNIE_HOME ? join(process.env.JUNIE_HOME, "sessions") : "", home(".junie", "sessions")].filter(Boolean), (n) => n.endsWith(".jsonl"), from, 3),
+  parse(file, c) {
+    const dir = dirname(file);
+    const session = basename(file) === "events.jsonl" ? basename(dir) : basename(file, ".jsonl");
+    const summary = readJSON(join(dir, "summary.json"));
+    let project = projectKey(summary?.cwd ?? summary?.workingDir ?? summary?.projectPath);
+    let model = String(summary?.model || "");
+    let last = ts(summary?.updatedAt ?? summary?.createdAt) || 0;
+    let sawUsage = false;
+    eachJSONL(file, (e) => {
+      const t = ts(e.timestamp ?? e.created_at ?? e.ts ?? e.time) || last;
+      if (t) last = t;
+      if (!project && (e.cwd || e.workingDir)) project = projectKey(e.cwd || e.workingDir);
+      if (e.model || e.modelId) model = String(e.model || e.modelId);
+      const kind = String(e.type || e.role || "").toLowerCase();
+      if (kind === "user" || kind === "user_message" || kind === "prompt") {
+        const text = textOf(e.content ?? e.text ?? e.message);
+        if (text && !isInjected(text)) c.prompt("junie", t, text, { session, project });
+      } else if (kind === "abort" || kind === "cancelled" || kind === "canceled") {
+        c.interrupt(t);
+      } else if (kind === "tool_use" || kind === "tool_call" || kind === "tool_execution") {
+        c.tool("junie", e.name ?? e.tool ?? e.toolName, t, e.input ?? e.args ?? e.arguments);
+      } else if (kind === "assistant" || kind === "assistant_message" || kind === "model") {
+        const text = textOf(e.content ?? e.text ?? e.message);
+        if (text) c.assistantText(text, t);
+      }
+      if (Array.isArray(e.tool_calls)) {
+        for (const tc of e.tool_calls) if (tc?.name) c.tool("junie", tc.name, t, tc.args ?? tc.arguments ?? tc.input);
+      }
+      const u = extractUsage(e.usage ?? e.tokenUsage ?? e.tokens);
+      if (u) {
+        sawUsage = true;
+        c.usage("junie", e.model || model, t, u, { session, project, cost: num((e.usage ?? e.tokenUsage ?? e.tokens)?.cost, e.cost) });
+      }
+    });
+    if (!sawUsage && last) {
+      const u = extractUsage(summary?.usage);
+      if (u) c.usage("junie", model, last, u, { session, project, cost: num(summary?.usage?.cost, summary?.cost) });
+    }
+  },
+};
+
+// ─── xAI Grok CLI (~/.grok/sessions/<encoded-cwd>/<session-id>/updates.jsonl) ────────
+export const grok: Provider = {
+  id: "grok",
+  name: "Grok",
+  discover(from) {
+    const all = files(
+      "grok",
+      [process.env.GROK_HOME ? join(process.env.GROK_HOME, "sessions") : "", home(".grok", "sessions")].filter(Boolean),
+      (n) => n === "updates.jsonl" || n === "chat_history.jsonl",
+      from,
+      4,
+    );
+    const hasUpdates = new Set(all.filter((x) => basename(x.path) === "updates.jsonl").map((x) => dirname(x.path)));
+    return all.filter((t) => !(basename(t.path) === "chat_history.jsonl" && hasUpdates.has(dirname(t.path))));
+  },
+  parse(file, c) {
+    const dir = dirname(file);
+    const session = basename(dir);
+    const summary = readJSON(join(dir, "summary.json"));
+    const signals = readJSON(join(dir, "signals.json"));
+    let project = projectKey(summary?.cwd ?? summary?.workingDirectory);
+    if (!project) {
+      const enc = basename(dirname(dir));
+      if (enc && enc !== "sessions") project = projectKey(safeDecodeURI(enc));
+    }
+    let model = String(summary?.model || signals?.model || "grok");
+    let last = ts(summary?.updatedAt ?? summary?.createdAt) || 0;
+    let sawUsage = false;
+    eachJSONL(file, (e) => {
+      const t = ts(e.timestamp ?? e.created_at ?? e.ts ?? e.time) || last;
+      if (t) last = t;
+      if (e.model) model = String(e.model);
+      const role = String(e.role || e.type || e.kind || "").toLowerCase();
+      if (role === "user" || role === "user_message") {
+        const text = textOf(e.content ?? e.text ?? e.message);
+        if (text && !isInjected(text)) c.prompt("grok", t, text, { session, project });
+      } else if (role === "assistant" || role === "agent_message" || role === "agent_message_chunk") {
+        const text = textOf(e.content ?? e.text ?? e.message);
+        if (text) c.assistantText(text, t);
+      } else if (role === "tool_call" || role === "tool_use") {
+        c.tool("grok", e.name ?? e.tool ?? e.toolName, t, e.arguments ?? e.args ?? e.input);
+      } else if (role === "abort" || role === "cancelled" || role === "canceled") {
+        c.interrupt(t);
+      }
+      if (Array.isArray(e.tool_calls)) {
+        for (const tc of e.tool_calls) {
+          const fn = tc?.function || tc;
+          if (fn?.name) c.tool("grok", fn.name, t, typeof fn.arguments === "string" ? safeJSON(fn.arguments) : fn.arguments ?? fn.args ?? fn.input);
+        }
+      }
+      const rawU = e.usage ?? e.tokens;
+      const u = extractUsage(rawU);
+      if (u) {
+        sawUsage = true;
+        c.usage("grok", e.model || model, t, u, { session, project, cost: num(rawU?.cost, e.cost) });
+      }
+    });
+    if (!sawUsage && last) {
+      const rawU = signals?.usage ?? signals?.tokens ?? signals ?? summary?.usage;
+      const u = extractUsage(rawU);
+      if (u) c.usage("grok", model, last, u, { session, project, cost: num(rawU?.cost, signals?.cost, summary?.cost) });
+    }
+  },
+};

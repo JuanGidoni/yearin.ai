@@ -31,7 +31,7 @@
   --bg: #000;
   --fg: #fff;
   --dim: #8f8f8f;
-  --mute: #5c5c5c;
+  --mute: #8a8a8a;
   --line: #1f1f1f;
   --cell: #141414;
   --accent: #fff;
@@ -138,8 +138,7 @@ main {
 .screen {
   position: relative;
   aspect-ratio: 9 / 16;
-  width: 100%;
-  max-height: calc(100vh - 220px);
+  width: min(100%, max(225px, (100svh - 220px) * 9 / 16));
   margin: 0 auto;
   background: #000;
   outline: 1px solid var(--line);
@@ -162,11 +161,15 @@ main {
 .screen .play span {
   display: grid;
   place-items: center;
-  width: 76px;
-  height: 76px;
-  background: #fff;
+  position: absolute;
+  top: 81%;
+  transform: translateY(-50%);
+  width: 11%;
+  aspect-ratio: 1;
+  background: var(--accent);
   color: #000;
 }
+.screen .play svg { width: 38%; height: auto; }
 .screen.playing .play {
   display: none;
 }
@@ -221,27 +224,34 @@ main {
   gap: 10px;
   margin-top: 18px;
 }
-.field {
+.recap-link {
   display: flex;
+  gap: 12px;
   align-items: center;
-  gap: 10px;
-  height: 40px;
-  border: 1px solid #262626;
-  padding: 0 12px;
+  font-size: 14px;
+  margin-top: 12px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  flex-wrap: wrap;
 }
-.field span {
-  color: var(--mute);
-  font-size: 13px;
-}
-.field input {
-  flex: 1;
-  background: transparent;
+.recap-link > :first-child { margin-right: auto; text-decoration: none; }
+.recap-link a[href]:hover, .meta[href]:hover { text-decoration: underline; }
+.recap-link button, .meta[href] {
   border: 0;
-  outline: 0;
-  height: 100%;
+  padding: 9px 12px;
+  color: #000;
+  background: var(--accent);
+  font-weight: 550;
+  cursor: pointer;
+  text-decoration: none;
 }
-.field:focus-within {
-  border-color: #555;
+.recap-link .share-link { background: white; }
+@media (max-width: 430px) {
+  .top { gap: 8px; padding-inline: 14px; }
+  .meta[href] { font-size: 12px; padding-inline: 8px; }
+  .top .year { font-size: 18px; }
+  .recap-link { gap: 6px; font-size: 13px; }
+  .recap-link button { padding-inline: 8px; }
 }
 .check {
   display: flex;

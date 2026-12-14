@@ -1,7 +1,9 @@
-// The vibed video: a deterministic function of (stats, options, time) drawn on a 1080×1920 canvas.
+// The yearin.ai video: a deterministic function of (stats, options, time) drawn on a 1080×1920 canvas.
 // The same code draws the live preview and every exported frame, so what you see is what you download.
 import type { Stats } from "../shared/types.ts";
-import { compact, int, money, hour12, shortDate, WEEKDAYS, MONTHS, pct, duration as dur } from "../shared/format.ts";
+import { accentRamp, compact, int, money, hour12, shortDate, WEEKDAYS, MONTHS, pct, duration as dur, shade, topPctNum } from "../shared/format.ts";
+import { ACHIEVEMENTS, unlockedAchievements } from "../shared/archetypes.ts";
+import { buildHeatmap, type HeatCell } from "../shared/heatmap.ts";
 import { ACCENTS, archetypeAccent, iconPixels } from "./icons.ts";
 export { ACCENTS, archetypeAccent };
 import { agentMark, makerMark, markSVG, type Mark } from "../shared/logos.ts";
@@ -9,10 +11,9 @@ import { agentMark, makerMark, markSVG, type Mark } from "../shared/logos.ts";
 export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
-export const BEAT = 0.5; // 120 BPM: scenes start on beats, counters land on downbeats
+export const BEAT = 0.5; // 120 BPM: scenes start on beats, counters land on downbeats, reveals sit on 16ths (BEAT / 4) for the score
 
 export interface VideoOptions {
-  handle: string;
   showCost: boolean;
   showProject: boolean;
   /** soundtrack id from music.ts (TRACKS) */
@@ -20,8 +21,11 @@ export interface VideoOptions {
 }
 
 type Ctx = CanvasRenderingContext2D;
+type SceneId = "intro" | "tokens" | "cost" | "days" | "hours" | "crew" | "craft" | "habits" | "archetype" | "summary";
 interface Scene {
-  id: string;
+  id: SceneId;
+  /** Local seconds for visual accents shared with the score. */
+  reveals?: number[];
   dur: number;
   draw(c: Ctx, t: number): void;
 }
@@ -29,7 +33,7 @@ export interface Timeline {
   duration: number;
   cues: number[];
   /** each scene with its time range and the accent color it wears */
-  scenes: { id: string; start: number; end: number; accent: string }[];
+  scenes: { id: SceneId; reveals: number[]; start: number; end: number; accent: string }[];
   draw(c: Ctx, t: number): void;
 }
 
@@ -41,13 +45,6 @@ const FG = "#ffffff";
 const DIM = "#8f8f8f";
 const FAINT = "#262626";
 let ACC = ACCENTS[0];
-/** accent at `t` brightness over black (sequential ramp of one hue) */
-const shade = (hex: string, t: number) => {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (v: number) => Math.round(20 + (v - 20) * t);
-  return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
-};
-const ramp = (hex: string) => ["#141414", shade(hex, 0.3), shade(hex, 0.52), shade(hex, 0.76), hex];
 
 // ── easing & timing ────────────────────────────────────────────────────────────────
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -302,41 +299,10 @@ function bigNumber(c: Ctx, text: string, y: number, p: number, max = 300) {
   pixelText(c, text, X - 6, y, size, p < 1 ? Math.min(1, p * 1.6) : 1, { seed: text.length, color: ACC });
 }
 
-interface HeatCell {
-  col: number;
-  row: number;
-  level: number;
-  streak: boolean;
-}
-function buildHeatmap(s: Stats): { cells: HeatCell[]; monthCols: number[] } {
-  const year = s.year;
-  const start = new Date(year, 0, 1);
-  const offset = start.getDay();
-  const days = new Map(s.days.map((d) => [d.date, d.prompts * 4 + d.messages * 0.2 + d.tokens / 2e6]));
-  const vals = [...days.values()].filter((v) => v > 0).sort((a, b) => a - b);
-  const q = (f: number) => vals[Math.floor((vals.length - 1) * f)] || 0;
-  const qs = [q(0.25), q(0.5), q(0.8)];
-  const total = Math.round((new Date(year, 11, 31).getTime() - start.getTime()) / 86400000);
-  const streak = s.streak;
-  const hasStreak = streak.longest > 1;
-  const cells: HeatCell[] = [];
-  for (let i = 0; i <= total; i++) {
-    const d = new Date(year, 0, 1 + i);
-    const k = `${year}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const idx = i + offset;
-    const v = days.get(k) || 0;
-    const level = v <= 0 ? 0 : v <= qs[0] ? 1 : v <= qs[1] ? 2 : v <= qs[2] ? 3 : 4;
-    cells.push({ col: Math.floor(idx / 7), row: idx % 7, level, streak: hasStreak && k >= streak.start && k <= streak.end });
-  }
-  const startMs = start.getTime();
-  const monthCols = [0, 3, 6, 9].map((m) => Math.floor((new Date(year, m, 1).getTime() - startMs) / 86400000 / 7));
-  return { cells, monthCols };
-}
-
 function drawHeatmap(c: Ctx, cells: HeatCell[], x: number, y: number, cell: number, gap: number, reveal: number, highlight = 0) {
   const step = cell + gap;
   const maxCol = reveal * 53;
-  const colors = ramp(ACC);
+  const colors = accentRamp(ACC);
   for (let i = 0; i < cells.length; i++) {
     const d = cells[i];
     if (d.col > maxCol) continue;
@@ -372,40 +338,6 @@ function drawIcon(c: Ctx, id: string, cx: number, cy: number, size: number, p: n
     if (!shadow) c.fillStyle = d.color;
     c.fillRect(left + d.x * px, top + d.y * px, px - gap, px - gap);
   }
-}
-
-const ACHIEVEMENTS: [string, string][] = [
-  ["whale", "Token Whale"],
-  ["polite", "Diplomat"],
-  ["owl", "Night Owl"],
-  ["bird", "Early Bird"],
-  ["streak", "Machine"],
-  ["marathon", "Marathoner"],
-  ["poly", "Polyglot"],
-  ["weekend", "Weekend"],
-  ["boss", "Director"],
-  ["delegator", "Delegator"],
-  ["spicy", "Hothead"],
-  ["vibe", "Vibe Coder"],
-];
-
-/** All achievements unlocked by `s` (the primary archetype is always included). */
-function unlockedAchievements(s: Stats): Set<string> {
-  const t = s.totals;
-  const per100 = (n: number) => (t.prompts ? (n / t.prompts) * 100 : 0);
-  const set = new Set<string>([s.archetype.id]);
-  if (t.tokens >= 2e9) set.add("whale");
-  if (per100(s.words.please + s.words.thanks) >= 12) set.add("polite");
-  if (s.nightShare >= 0.18) set.add("owl");
-  if (s.earlyShare >= 0.22) set.add("bird");
-  if (s.streak.longest >= 30) set.add("streak");
-  if ((s.longestSession?.ms || 0) >= 6 * 3600000) set.add("marathon");
-  if (s.agents.length >= 4) set.add("poly");
-  if (s.weekendShare >= 0.33) set.add("weekend");
-  if (per100(s.words.interrupts) >= 6) set.add("boss");
-  if (t.prompts && t.toolCalls / t.prompts >= 25) set.add("delegator");
-  if (per100(s.words.swears) >= 4) set.add("spicy");
-  return set;
 }
 
 // Brand marks: SVGs rasterized once (white), drawn like any image. Monogram when there is no logo.
@@ -639,26 +571,28 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         const y = Math.floor(hash(i * 5.7 + Math.floor(tt * 10) * 0.013) * 80) * 24;
         c.fillRect(x, y, 22, 22);
       }
-      pixelText(c, "vibed", W / 2, 960, 250, seg(tt, 0.1, 1.0), { align: "center", seed: 3 });
+      pixelText(c, "yearin.ai", W / 2, 960, 190, seg(tt, 0.1, 1.0), { align: "center", seed: 3 });
       pixelText(c, String(s.year), W / 2, 1110, 110, seg(tt, 0.7, 1.4), { align: "center", color: ACC, seed: 9 });
-      rise(c, "Your year with AI coding agents", W / 2, 1240, seg(tt, 1.2, 1.8), { size: 46, color: DIM, align: "center" });
-      rise(c, "npx vibed", W / 2, 1790, seg(tt, 1.7, 2.3), { kind: "pixel", size: 38, color: "#5a5a5a", align: "center" });
+      rise(c, "Your year in AI.", W / 2, 1240, seg(tt, 1.2, 1.8), { size: 46, color: DIM, align: "center" });
+      rise(c, "npx yearin.ai", W / 2, 1790, seg(tt, 1.7, 2.3), { kind: "pixel", size: 38, color: "#5a5a5a", align: "center" });
     },
   });
 
+  const tokenReveals = [2, 2.25];
   list.push({
     id: "tokens",
+    reveals: tokenReveals,
     dur: 4,
     draw(c, tt) {
       bgTokens(c, tt, t.tokens);
       label(c, "This year your agents processed", 690, seg(tt, 0, 0.5));
-      const v = t.tokens * outExpo(seg(tt, 0.2, 2.0));
+      const v = t.tokens * outExpo(seg(tt, 0.2, tokenReveals[0]));
       bigNumber(c, compact(v), 1000, seg(tt, 0.2, 0.6));
       rise(c, "tokens", X, 1110, seg(tt, 0.5, 1.0), { size: 68, weight: 500 });
       const wap = t.tokens / 780_000;
       if (wap >= 1) rise(c, `That's War and Peace ${compact(wap)} times over.`, X, 1230, seg(tt, 1.7, 2.3), { size: 42, color: DIM });
       // where the tokens went
-      const p = outCubic(seg(tt, 2.2, 3.0));
+      const p = outCubic(seg(tt, tokenReveals[1], 3.0));
       if (p > 0) {
         const parts = [
           ["read from cache", t.cacheRead],
@@ -683,8 +617,10 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   if (o.showCost && t.cost >= 1) {
     const models = s.models.filter((m) => m.cost > 0).slice(0, 3).map((m) => ({ ...m, mark: makerMark(m.id) }));
     const maxCost = models[0]?.cost || 1;
+    const costRows = models.map((_, i) => 1.25 + i * 0.25);
     list.push({
       id: "cost",
+      reveals: costRows,
       dur: 3.5,
       draw(c, tt) {
         bgCost(c, tt);
@@ -692,7 +628,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         bigNumber(c, money(t.cost * outExpo(seg(tt, 0.2, 1.8))), 1000, seg(tt, 0.2, 0.6));
         rise(c, "worth of tokens", X, 1110, seg(tt, 0.5, 1.0), { size: 68, weight: 500 });
         models.forEach((m, i) => {
-          const p = outCubic(seg(tt, 1.2 + i * 0.25, 2.0 + i * 0.25));
+          const p = outCubic(seg(tt, costRows[i], costRows[i] + 0.8));
           if (p <= 0) return;
           const y = 1290 + i * 130;
           const off = markBeside(c, m.mark, X, y, 44, p);
@@ -707,21 +643,23 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     });
   }
 
+  const calendar = [0.5, 2.0];
   list.push({
     id: "days",
+    reveals: calendar,
     dur: 4,
     draw(c, tt) {
       bgDays(c, tt);
       label(c, "You showed up on", 690, seg(tt, 0, 0.5));
       bigNumber(c, String(Math.round(t.activeDays * outExpo(seg(tt, 0.2, 1.4)))), 1000, seg(tt, 0.2, 0.6));
       rise(c, t.activeDays === 1 ? "day" : "days", X, 1110, seg(tt, 0.5, 1.0), { size: 68, weight: 500 });
-      drawHeatmap(c, heat.cells, X, 1240, 15, 2, inOut(seg(tt, 0.6, 2.0)), seg(tt, 2.2, 2.6));
+      drawHeatmap(c, heat.cells, X, 1240, 15, 2, inOut(seg(tt, calendar[0], calendar[1])), seg(tt, 2.2, 2.6));
       // month ticks
       c.save();
       c.globalAlpha = seg(tt, 1.2, 1.8);
       font(c, "sans", 24);
       c.fillStyle = "#5c5c5c";
-      for (let i = 0; i < 4; i++) c.fillText(MONTHS[i * 3], X + heat.monthCols[i] * 17, 1400);
+      for (let i = 0; i < 4; i++) c.fillText(MONTHS[i * 3], X + heat.monthCols[i * 3] * 17, 1400);
       c.restore();
       if (s.streak.longest > 1) rise(c, `Longest streak · ${s.streak.longest} days in a row`, X, 1510, seg(tt, 2.3, 2.8), { size: 42 });
       if (s.busiestDay) rise(c, `Busiest day · ${shortDate(s.busiestDay.date)} (${int(s.busiestDay.prompts)} prompts)`, X, 1575, seg(tt, 2.5, 3.0), { size: 42, color: DIM });
@@ -729,8 +667,10 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   });
 
   if (s.peakHour >= 0) {
+    const hourBar = (h: number) => 0.375 + h / 32;
     list.push({
       id: "hours",
+      reveals: [hourBar(0), hourBar(s.peakHour)],
       dur: 3.5,
       draw(c, tt) {
         bgHours(c, tt);
@@ -739,10 +679,11 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         const max = Math.max(...s.hours, 1);
         const bw = CW / 24;
         const base = 1440;
+        const nightColor = shade(ACC, 0.4);
         for (let h = 0; h < 24; h++) {
-          const p = outCubic(seg(tt, 0.4 + h * 0.03, 1.2 + h * 0.03));
+          const p = outCubic(seg(tt, hourBar(h), hourBar(h) + 0.8));
           const bh = Math.max(4, (s.hours[h] / max) * 280 * p);
-          c.fillStyle = h === s.peakHour ? ACC : h < 5 ? shade(ACC, 0.4) : "#363636";
+          c.fillStyle = h === s.peakHour ? ACC : h < 5 ? nightColor : "#363636";
           c.fillRect(X + h * bw + 3, base - bh, bw - 6, bh);
         }
         c.save();
@@ -762,21 +703,23 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     });
   }
 
-  const multi = s.agents.length > 1;
+  const multi = s.agents.length > 1 || !s.models.length;
   const rows = multi
     ? s.agents.slice(0, 5).map((a) => ({ name: a.name, mark: agentMark(a.id, a.name) as Mark | null, value: a.tokens || a.prompts, show: a.tokens ? compact(a.tokens) : int(a.prompts) + " prompts" }))
     : s.models.slice(0, 5).map((m) => ({ name: m.name, mark: makerMark(m.id), value: m.tokens, show: compact(m.tokens) }));
   if (rows.length) {
     const fav = s.models[0];
+    const crewRows = rows.map((_, i) => 0.25 + i * 0.25);
     list.push({
       id: "crew",
+      reveals: crewRows,
       dur: 4,
       draw(c, tt) {
         bgCrew(c, tt);
-        label(c, multi ? `Your crew · ${s.agents.length} agents` : `You and ${s.agents[0].name}`, 640, seg(tt, 0, 0.5));
+        label(c, multi && s.agents.length > 1 ? `Your crew · ${s.agents.length} agents` : `You and ${s.agents[0].name}`, 640, seg(tt, 0, 0.5));
         const max = Math.max(...rows.map((r) => r.value), 1);
         rows.forEach((r, i) => {
-          const p = outCubic(seg(tt, 0.25 + i * 0.18, 0.9 + i * 0.18));
+          const p = outCubic(seg(tt, crewRows[i], crewRows[i] + 0.65));
           if (p <= 0) return;
           const y = 790 + i * 150;
           const off = markBeside(c, r.mark, X, y, 54, p);
@@ -804,8 +747,10 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
 
   const tools = s.tools.slice(0, 3);
   const lines = t.linesAdded;
+  const toolRows = tools.map((_, i) => 1.75 + i * 0.25);
   list.push({
     id: "craft",
+    reveals: toolRows,
     dur: 4,
     draw(c, tt) {
       bgCraft(c, tt);
@@ -829,7 +774,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         y += 70;
       }
       tools.forEach((tool, i) => {
-        const p = seg(tt, 1.7 + i * 0.2, 2.3 + i * 0.2);
+        const p = seg(tt, toolRows[i], toolRows[i] + 0.6);
         const yy = Math.max(y + 60, 1440) + i * 110;
         rise(c, tool.name, X, yy, p, { size: 50, weight: 500 });
         rise(c, "×" + int(tool.count), W - X, yy, p, { kind: "pixel", size: 56, align: "right", color: i === 0 ? ACC : DIM });
@@ -847,20 +792,22 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   if (w.fix) habits.push([w.fix, "times you asked for a fix"]);
   const picked = habits.slice(0, 4);
   if (picked.length || s.favoritePrompt) {
+    const habitRows = Array.from({ length: picked.length + (s.favoritePrompt ? 1 : 0) }, (_, i) => 0.25 + i * BEAT);
     list.push({
       id: "habits",
+      reveals: habitRows,
       dur: 4.5,
       draw(c, tt) {
         bgHabits(c, tt);
         label(c, "Your habits", 520, seg(tt, 0, 0.5));
         picked.forEach(([n, text], i) => {
-          const p = seg(tt, 0.3 + i * 0.5, 0.8 + i * 0.5);
+          const p = seg(tt, habitRows[i], habitRows[i] + BEAT);
           const y = 700 + i * 190;
           pixelText(c, int(n), X - 4, y + 20, 110, p * 1.5, { seed: i + 2, color: ACCENTS[(i + 1) % ACCENTS.length] });
           rise(c, text, X, y + 90, p, { size: 40, color: DIM });
         });
         if (s.favoritePrompt) {
-          const p = seg(tt, 0.3 + picked.length * 0.5, 0.8 + picked.length * 0.5);
+          const p = seg(tt, habitRows[picked.length], habitRows[picked.length] + BEAT);
           const y = 700 + picked.length * 190;
           const q = `“${s.favoritePrompt.text}”`;
           const size = fit(c, q, "pixel", 96, CW);
@@ -874,8 +821,11 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
   const a = s.archetype;
   const unlocked = unlockedAchievements(s);
   const unlockedCount = unlocked.size;
+  const cols = 4;
+  const badges = ACHIEVEMENTS.map((_, i) => 1.125 + i * 0.0625);
   list.push({
     id: "archetype",
+    reveals: badges,
     dur: 4,
     draw(c, tt) {
       bgArchetype(c, tt);
@@ -904,12 +854,12 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       // all 12 achievements: unlocked ones shine in their color, locked ones stay in shadow
       const gridY = 1130;
       rise(c, `${unlockedCount} / ${ACHIEVEMENTS.length} unlocked`, W / 2, gridY - 40, seg(tt, 1.05, 1.5), { kind: "pixel", size: 30, color: "#6a6a6a", align: "center" });
-      const cols = 4, gapX = 16, gapY = 16;
+      const gapX = 16, gapY = 16;
       const cellW = (CW - gapX * (cols - 1)) / cols;
       const cellH = 186;
       for (let idx = 0; idx < ACHIEVEMENTS.length; idx++) {
         const [id, shortName] = ACHIEVEMENTS[idx];
-        const p = outCubic(seg(tt, 1.15 + idx * 0.06, 1.55 + idx * 0.06));
+        const p = outCubic(seg(tt, badges[idx], badges[idx] + 0.4));
         if (p <= 0) continue;
         const col = idx % cols, row = Math.floor(idx / cols);
         const cx = X + col * (cellW + gapX);
@@ -948,22 +898,23 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
     ["Peak hour", hour12(s.peakHour)],
     [multi ? "Top agent" : "Top model", topName || "—"],
   ];
-  const world = s.global && !s.global.early && typeof s.global.tokens === "number" ? (1 - s.global.tokens) * 100 : -1;
   const extraLine = [
-    world >= 0 ? `top ${world < 1 ? Math.max(0.1, Math.round(world * 10) / 10) : Math.round(world)}% worldwide` : "",
-    s.global?.country && typeof s.global.countryTokens === "number" ? `top ${Math.max(1, Math.round((1 - s.global.countryTokens) * 100))}% in ${s.global.country}` : "",
+    s.global && !s.global.early && typeof s.global.tokens === "number" ? `top ${topPctNum(s.global.tokens)} worldwide` : "",
+    s.global?.country && typeof s.global.countryTokens === "number" ? `top ${topPctNum(s.global.countryTokens)} in ${s.global.country}` : "",
     s.streak.longest > 1 ? `${s.streak.longest}-day streak` : "",
     lines > 0 ? `${compact(lines)} lines` : "",
     s.longestSession ? `longest run ${dur(s.longestSession.ms)}` : "",
   ]
     .filter(Boolean)
     .join("  ·  ");
+  const cardCells = summaryCells.map((_, i) => 0.5 + i * 0.125);
   list.push({
     id: "summary",
+    reveals: cardCells,
     dur: 5,
     draw(c, tt) {
       bgSummary(c, tt);
-      pixelText(c, "vibed", X - 4, 250, 96, seg(tt, 0, 0.5), { seed: 1 });
+      pixelText(c, "yearin.ai", X - 4, 250, 96, seg(tt, 0, 0.5), { seed: 1 });
       rise(c, String(s.year), W - X, 250, seg(tt, 0.1, 0.5), { kind: "pixel", size: 96, align: "right", color: DIM });
       c.fillStyle = FAINT;
       c.fillRect(X, 300, CW * outCubic(seg(tt, 0.2, 0.7)), 2);
@@ -974,7 +925,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
         const col = i % 2, row = Math.floor(i / 2);
         const x = X + col * (CW / 2 + 10);
         const y = 560 + row * 230;
-        const p = seg(tt, 0.5 + i * 0.12, 1.0 + i * 0.12);
+        const p = seg(tt, cardCells[i], cardCells[i] + 0.5);
         rise(c, k, x, y, p, { size: 34, color: DIM });
         const logo = i === 5 ? topMark : null;
         const size = fit(c, v, "pixel", 104, CW / 2 - 30 - (logo ? 90 : 0));
@@ -985,8 +936,10 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       rise(c, extraLine, X, 1490, seg(tt, 1.6, 2.1), { size: 36, color: DIM });
       c.fillStyle = FAINT;
       c.fillRect(X, 1640, CW * outCubic(seg(tt, 1.8, 2.3)), 2);
-      if (o.handle) rise(c, o.handle.startsWith("@") ? o.handle : "@" + o.handle, X, 1740, seg(tt, 2.0, 2.5), { kind: "pixel", size: 50 });
-      rise(c, "npx vibed", W - X, 1740, seg(tt, 2.1, 2.6), { kind: "pixel", size: 50, align: "right", color: DIM });
+      if (s.publicUrl) {
+        const link = s.publicUrl.replace(/^https?:\/\//, "");
+        rise(c, link, X, 1740, seg(tt, 2.0, 2.5), { kind: "pixel", size: fit(c, link, "pixel", 42, CW), color: DIM });
+      } else rise(c, "npx yearin.ai", W - X, 1740, seg(tt, 2.1, 2.6), { kind: "pixel", size: 50, align: "right", color: DIM });
     },
   });
   return list;
@@ -1019,7 +972,7 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
   return {
     duration,
     cues,
-    scenes: placed.map((p, i) => ({ id: p.scene.id, start: p.start, end: p.end, accent: sceneAccents[i] })),
+    scenes: placed.map((p, i) => ({ id: p.scene.id, reveals: p.scene.reveals ?? [], start: p.start, end: p.end, accent: sceneAccents[i] })),
     draw(c, t) {
       t = clamp(t, 0, duration - 1e-6);
       background(c);
@@ -1077,7 +1030,7 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
         font(c, "pixel", 34);
         c.fillStyle = "#6a6a6a";
         c.textAlign = "left";
-        c.fillText("vibed", X, 140);
+        c.fillText("yearin.ai", X, 140);
         c.textAlign = "right";
         c.fillText(String(s.year), W - X, 140);
         c.textAlign = "left";

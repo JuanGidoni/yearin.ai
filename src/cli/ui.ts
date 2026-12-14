@@ -32,14 +32,16 @@ process.on("exit", showCursor);
 
 // ── logo ───────────────────────────────────────────────────────────────────────────
 const GLYPHS: Record<string, string[]> = {
-  v: ["1.1", "1.1", "1.1", "1.1", ".1."],
+  n: ["1...1", "11..1", "1.1.1", "1..11", "1...1"],
+  ".": [".", ".", ".", ".", "1"],
   i: ["111", ".1.", ".1.", ".1.", "111"],
-  b: ["11.", "1.1", "11.", "1.1", "11."],
   e: ["111", "1..", "11.", "1..", "111"],
-  d: ["11.", "1.1", "1.1", "1.1", "11."],
+  y: ["1.1", "1.1", ".1.", ".1.", ".1."],
+  a: [".1.", "1.1", "111", "1.1", "1.1"],
+  r: ["11.", "1.1", "11.", "1.1", "1.1"],
 };
 const LOGO = (() => {
-  const rows = [0, 1, 2, 3, 4, 5].map((r) => [..."vibed"].map((ch) => (GLYPHS[ch][r] || "...") + ".").join(""));
+  const rows = [0, 1, 2, 3, 4, 5].map((r) => [..."yearin.ai"].map((ch) => (GLYPHS[ch][r] || "...") + ".").join(""));
   const lines: string[] = [];
   for (let r = 0; r < 6; r += 2) {
     let line = "";
@@ -59,7 +61,7 @@ export function logo(t?: number) {
     [...line]
       .map((ch, x) => {
         if (ch === " " || t === undefined || !tty) return ch;
-        const k = x - ((t * 26) % 40) + 8;
+        const k = x - ((t * 26) % (line.length + 8)) + 8;
         if (k < 0 || k > 8) return ch;
         return rgb(ACC[Math.floor(k / 1.5) % ACC.length])(ch);
       })

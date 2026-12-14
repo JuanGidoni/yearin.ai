@@ -1,9 +1,11 @@
 // Brand marks for agents and model makers, as monochrome SVG (they take the text color).
 import { LOGOS } from "./logos.gen.ts";
+import { escHTML } from "./format.ts";
 
 const AGENT: Record<string, string> = {
   claude: "claudecode",
   codex: "codex",
+  antigravity: "antigravity",
   gemini: "gemini",
   qwen: "qwen",
   opencode: "opencode",
@@ -11,6 +13,8 @@ const AGENT: Record<string, string> = {
   "kilo-ext": "kilocode",
   copilot: "githubcopilot",
   cursor: "cursor",
+  junie: "junie",
+  grok: "grok",
   amp: "amp",
   kimi: "kimi",
   pi: "pi",
@@ -39,7 +43,10 @@ const BRAND: Record<string, string> = {
   claudecode: "#D97757",
   anthropic: "#D97757",
   codex: "#7A9DFF",
+  antigravity: "#3186FF",
   gemini: "#3186FF",
+  junie: "#47E054",
+  grok: "#FFFFFF",
   google: "#4285F4",
   qwen: "#615CED",
   alibaba: "#FF6003",
@@ -55,8 +62,11 @@ const BRAND: Record<string, string> = {
   githubcopilot: "#FFFFFF",
 };
 
-/** Brand color made legible on black: dark hues are lifted toward white. */
+const legibleCache = new Map<string, string>();
+/** Brand color made legible on black: dark hues are lifted toward white (cached). */
 function legible(hex: string) {
+  const cached = legibleCache.get(hex);
+  if (cached) return cached;
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   const lum = () => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
@@ -65,7 +75,9 @@ function legible(hex: string) {
     g += (255 - g) * 0.15;
     b += (255 - b) * 0.15;
   }
-  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const out = "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  legibleCache.set(hex, out);
+  return out;
 }
 
 export interface Mark {
@@ -93,7 +105,7 @@ export function makerMark(modelId: string): Mark | null {
 /** Inline <svg> for HTML. */
 export function markHTML(mark: Mark | null, size = 18, cls = "logo") {
   if (!mark) return "";
-  if (!mark.svg) return `<span class="${cls} mono" style="width:${size}px;height:${size}px;color:${mark.color}" aria-hidden="true">${mark.letter}</span>`;
+  if (!mark.svg) return `<span class="${cls} mono" style="width:${size}px;height:${size}px;color:${mark.color}" aria-hidden="true">${escHTML(mark.letter)}</span>`;
   return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" style="color:${mark.color}" aria-hidden="true">${mark.svg}</svg>`;
 }
 

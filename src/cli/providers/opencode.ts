@@ -2,7 +2,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Collector, projectKey } from "../collector.ts";
-import { exists, home, openSQLite, readJSON } from "../fsutil.ts";
+import { exists, home, openSQLite, readJSON, safeJSON } from "../fsutil.ts";
 import type { Provider } from "./types.ts";
 
 const dataDirs = (name: string) => {
@@ -50,10 +50,10 @@ async function fromDb(agent: string, name: string, file: string, c: Collector) {
     const from = c.from, to = c.to;
     const msgs: Msg[] = db
       .all("SELECT id, session_id, data FROM message WHERE time_created >= ? AND time_created < ?", from, to)
-      .map((r: any) => ({ id: r.id, session: r.session_id, data: safe(r.data) }));
+      .map((r: any) => ({ id: r.id, session: r.session_id, data: safeJSON(r.data) ?? null }));
     const parts = new Map<string, any[]>();
     for (const r of db.all("SELECT message_id, data FROM part WHERE time_created >= ? AND time_created < ?", from, to) as any[]) {
-      const p = safe(r.data);
+      const p = safeJSON(r.data);
       if (!p || (p.type !== "tool" && p.type !== "text")) continue;
       let l = parts.get(r.message_id);
       if (!l) parts.set(r.message_id, (l = []));
@@ -92,14 +92,6 @@ function fromStorage(agent: string, dir: string, c: Collector) {
   for (const m of msgs) parts.set(m.id, list(join(storage, "part", m.id)).map((f) => readJSON(join(storage, "part", m.id, f))).filter(Boolean));
   handle(agent, c, msgs, parts, sessions);
 }
-
-const safe = (s: unknown) => {
-  try {
-    return typeof s === "string" ? JSON.parse(s) : s;
-  } catch {
-    return null;
-  }
-};
 
 const make = (id: string, name: string, dir: string, db: string): Provider => ({
   id,

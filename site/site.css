@@ -125,22 +125,32 @@ main,
 .hero {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-content: center;
   text-align: center;
-  min-height: calc(100svh - 76px);
+  min-height: max(620px, 100svh - 76px);
   padding: 40px 0 96px;
 }
 h1 {
-  font-size: clamp(46px, 6.8vw, 100px);
+  font-size: clamp(52px, 6.7vw, 82px);
   line-height: 0.95;
   letter-spacing: -0.01em;
   margin: 0 0 28px;
-  max-width: 12ch;
   text-wrap: balance;
 }
+.ending {
+  white-space: nowrap;
+}
 .lede {
-  font-size: clamp(18px, 1.6vw, 21px);
+  font-size: clamp(19px, 2vw, 26px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  margin: 0 0 8px;
+  text-wrap: balance;
+}
+.summary {
+  font-size: clamp(16px, 1.4vw, 19px);
   color: var(--dim);
   max-width: 44ch;
   margin: 0 0 40px;
@@ -227,7 +237,8 @@ h1 {
 }
 .fine {
   margin: 16px 0 0;
-  color: var(--mute);
+  color: var(--dim);
+  text-wrap: balance;
   font-size: 14px;
 }
 
@@ -317,7 +328,7 @@ h1 {
 .chapters li:hover {
   color: #fff;
 }
-/* studio: soundtrack and handle, live on the demo */
+/* studio: soundtrack, live on the demo */
 .studio {
   width: min(280px, 100%);
 }
@@ -361,34 +372,9 @@ h1 {
   outline: 2px solid #fff;
   outline-offset: -4px;
 }
-.handle {
-  display: flex;
-  align-items: center;
-  height: 48px;
-  border: 1px solid #262626;
-  background: rgba(0, 0, 0, 0.6);
-  padding: 0 14px;
-  gap: 4px;
-}
-.handle:focus-within {
-  border-color: var(--glow, #c6f432);
-}
-.handle span {
-  color: var(--glow, #c6f432);
-  font-size: 20px;
-}
-.handle input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  color: #fff;
-  font: 400 20px "Geist Pixel", "Geist Pixel Fallback", monospace;
-}
 .hint {
-  font-size: 13px;
-  color: var(--mute);
+  font-size: 14px;
+  color: var(--dim);
   margin: 10px 0 0;
 }
 .demo {
@@ -452,18 +438,46 @@ h2 {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 1fr;
   border-left: 1px solid var(--line);
   border-top: 1px solid var(--line);
 }
 .agents li {
   font: 400 22px "Geist Pixel", "Geist Pixel Fallback", monospace;
-  padding: 22px 20px;
-  display: flex;
+  padding: 22px 20px 20px;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 12px;
+  align-content: start;
+  gap: 16px 12px;
   background: rgba(0, 0, 0, 0.72);
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+}
+/* the agents the CLI reads that don't get a card */
+.more-agents {
+  margin: 18px 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--mute);
+  text-wrap: balance;
+}
+.more-agents b {
+  font-weight: 450;
+  color: var(--dim);
+}
+/* a former name, so people still find it: under the name, in the gap above the items, so the card keeps its height */
+.agents .name {
+  position: relative;
+}
+.agents .aka {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: -3px;
+  color: var(--mute);
+  font-size: 13px;
+  white-space: nowrap;
 }
 .steps {
   display: grid;
@@ -478,11 +492,56 @@ h2 {
   font-size: 24px;
   font-weight: 500;
   margin: 10px 0 8px;
+  text-wrap: balance;
 }
 .steps p,
 .private p {
   color: var(--dim);
   margin: 0;
+}
+.steps p {
+  text-wrap: balance;
+}
+/* pixel icon per step (pixels.ts): it assembles pixel by pixel, top rows first, when the steps scroll in */
+.step-ic {
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 22px;
+}
+.step-ic svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.steps:not(.drawn) .step-ic rect {
+  opacity: 0;
+}
+.steps.assemble .step-ic rect {
+  animation: px-in 0.22s steps(2) var(--d) backwards;
+}
+/* the command people copy, lit like the hero's */
+.npx {
+  font: inherit;
+  color: #c6f432;
+  background: rgba(198, 244, 50, 0.08);
+  border: 1px solid rgba(198, 244, 50, 0.45);
+  padding: 1px 8px 0;
+  margin-right: 2px;
+  cursor: copy;
+  white-space: nowrap;
+  text-shadow: 0 0 12px rgba(198, 244, 50, 0.45);
+  transition: background 0.15s, border-color 0.15s;
+}
+.npx code {
+  font-size: 1.05em;
+}
+.npx:hover,
+.npx:focus-visible {
+  background: rgba(198, 244, 50, 0.16);
+  border-color: #c6f432;
+  outline: none;
 }
 .private h2.px {
   color: #fff;
@@ -522,6 +581,16 @@ h2 {
     font-size: 18px;
     padding: 16px;
   }
+  .agents .slots {
+    gap: 5px;
+  }
+  .agents .slot {
+    width: 16px;
+  }
+  .loot-key ul {
+    font-size: 13px;
+    gap: 8px 14px;
+  }
   .steps {
     grid-template-columns: 1fr;
     gap: 32px;
@@ -530,6 +599,25 @@ h2 {
     height: 68px;
     padding-left: 18px;
     gap: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .nav, main, .foot {
+    padding-inline: 16px;
+  }
+  .brand .word {
+    font-size: clamp(24px, 7.5vw, 30px);
+  }
+  .cmd {
+    padding-inline: 12px 8px;
+    gap: 8px;
+  }
+  .cmd code {
+    font-size: min(6.7vw, 26px);
+  }
+  .copy-btn {
+    min-width: 80px;
+    padding-inline: 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -547,6 +635,170 @@ h2 {
   place-items: center;
   border: 1px solid currentColor;
   font: 400 12px "Geist Pixel", "Geist Pixel Fallback", monospace;
+}
+
+/* ── inventory: seven pixel items per agent for what it saves (reads.ts). Full: read. Half charged: read in
+   part. Grey silhouette: the agent never saves it. Items charge row by row as the grid scrolls in ── */
+.loot-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+  margin: -10px 0 22px;
+}
+.loot-key ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  font: 400 15px "Geist Pixel", "Geist Pixel Fallback", monospace;
+}
+.loot-key li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c);
+}
+.loot-key li .sp {
+  width: 20px;
+  height: 20px;
+}
+.loot-key p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--mute);
+}
+.loot-key p .slot {
+  width: 18px;
+}
+.loot-key p .slot ~ .slot {
+  margin-left: 10px;
+}
+.loot-key .slot::after {
+  content: none;
+}
+/* every card the same size, items along the bottom so they line up across the grid */
+.agents.inv li {
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto 1fr;
+  row-gap: 26px;
+}
+.agents .score {
+  font: 400 13px "Geist Pixel", "Geist Pixel Fallback", monospace;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+.agents .score.max {
+  color: #c6f432;
+  text-shadow: 0 0 10px rgba(198, 244, 50, 0.6);
+  animation: max-pop 0.5s steps(4) backwards;
+}
+@keyframes max-pop {
+  0% { transform: scale(2); opacity: 0; }
+  50% { transform: scale(0.85); }
+}
+.agents .slots {
+  grid-column: 1 / -1;
+  align-self: end;
+  display: flex;
+  gap: 10px;
+}
+.slot {
+  position: relative;
+  display: grid;
+  width: 18px;
+  aspect-ratio: 1;
+  outline: none;
+}
+.slot .it {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.slot .sp {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+.slot .base {
+  filter: brightness(0) invert(0.17);
+}
+/* an explicit inset, not none: WebKit won't animate from an inset to none */
+.slot .lit {
+  clip-path: inset(0 0 0 0);
+}
+.slot.is-part .lit {
+  clip-path: inset(44.44% 0 0 0);
+}
+.agents.inv:not(.play) .slot .lit {
+  clip-path: inset(100% 0 0 0);
+}
+/* charge row by row, then flash once */
+.agents.play:not(.still) .slot .lit {
+  animation: charge 0.42s steps(9) var(--d) backwards, flash 0.36s steps(3) calc(var(--d) + 0.42s);
+}
+.agents.play:not(.still) .slot.is-part .lit {
+  animation-timing-function: steps(5), steps(3);
+}
+@keyframes charge {
+  from { clip-path: inset(100% 0 0 0); }
+}
+@keyframes flash {
+  from { filter: brightness(1.8) drop-shadow(0 0 4px var(--c)); }
+}
+.agents.play:not(.still) .slot.is-none .base {
+  animation: nope 0.3s steps(2) calc(var(--d) + 0.3s);
+}
+@keyframes nope {
+  25% { transform: translateX(-1.5px); }
+  75% { transform: translateX(1.5px); }
+}
+.agents.inv li:hover .slot .it {
+  animation: hop 0.36s steps(3) calc(var(--i) * 45ms);
+}
+@keyframes hop {
+  50% { transform: translateY(-3px); }
+}
+/* what an item is, on hover or tap */
+.slot::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  translate: -50% 4px;
+  padding: 5px 8px 4px;
+  background: #000;
+  border: 1px solid var(--c, #444);
+  color: #fff;
+  font: 400 12px "Geist Pixel", "Geist Pixel Fallback", monospace;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+  transition: opacity 0.12s, translate 0.12s;
+}
+.slot.is-none::after {
+  border-color: #3a3a3a;
+  color: var(--dim);
+}
+.slot:hover::after,
+.slot:focus::after {
+  opacity: 1;
+  translate: -50% 0;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .steps > div,
 .private p {
@@ -873,6 +1125,10 @@ h2 {
   height: 100%;
   fill: currentColor;
 }
+@media (861px <= width <= 1100px) {
+  .tile:nth-child(1), .tile:nth-child(4) { --s: 94px !important; }
+  .tile:nth-child(5), .tile:nth-child(6) { --s: 76px !important; --y: 83% !important; }
+}
 /* phones: the four main tiles in a row above the headline */
 @media (max-width: 860px) {
   .tile {
@@ -900,7 +1156,7 @@ h2 {
   filter: brightness(1.35) saturate(1.15);
 }
 
-/* ── headline: brand colors running through "AI agents" and a terminal caret ── */
+/* ── headline: brand colors running through "AI" and a terminal caret ── */
 .hl {
   background: linear-gradient(90deg, #c6f432, #38d9ff, #a78bff, #ff5cd6, #ffd23f, #c6f432);
   background-size: 300% 100%;
@@ -1013,6 +1269,7 @@ h2 {
 }
 .socials {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .socials a {
@@ -1077,8 +1334,8 @@ h2 {
   content-visibility: auto;
 }
 .watch { contain-intrinsic-size: auto 880px; }
-.band { contain-intrinsic-size: auto 460px; }
-.steps { contain-intrinsic-size: auto 260px; }
+.band { contain-intrinsic-size: auto 640px; }
+.steps { contain-intrinsic-size: auto 330px; }
 .levels { contain-intrinsic-size: auto 740px; }
 .private { contain-intrinsic-size: auto 340px; }
 .foot { contain-intrinsic-size: auto 300px; }

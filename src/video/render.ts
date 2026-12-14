@@ -50,6 +50,7 @@ export interface Timeline {
 }
 
 const PIXEL = '"Geist Pixel", "Geist Mono", ui-monospace, monospace';
+const CLI_COMMAND = "npx yearin.ai";
 const SANS = 'Geist, "Geist Sans", ui-sans-serif, system-ui, sans-serif';
 const X = 96;
 const CW = W - X * 2;
@@ -634,7 +635,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       pixelText(c, "yearin.ai", W / 2, 506, 204, seg(tt, 0.1, 1.0), { align: "center", seed: 3 });
       pixelText(c, String(s.year), W / 2, 700, 158, seg(tt, ...yearIn), { align: "center", color: ACC, seed: 9 });
       rise(c, "Your year in AI.", W / 2, 1480, seg(tt, 1.2, 1.8), { size: 60, weight: 500, align: "center" });
-      rise(c, "npx yearin.ai", W / 2, 1600, seg(tt, 1.7, 2.3), { kind: "pixel", size: 42, color: DIM, align: "center" });
+      rise(c, CLI_COMMAND, W / 2, 1600, seg(tt, 1.7, 2.3), { kind: "pixel", size: 42, color: DIM, align: "center" });
     },
   });
 
@@ -1028,8 +1029,7 @@ function scenes(s: Stats, o: VideoOptions): Scene[] {
       [rankingLine, activityLine, s.global?.personality ? `${rarity(s.global)} share this AI personality` : ""].filter(Boolean).forEach((line, i) =>
         rise(c, line, X, 1400 + i * 62, seg(tt, 1.6, 2.1), { size: fit(c,line,"sans",40,CW), color: DIM })
       );
-      const link = s.publicUrl?.replace(/^https?:\/\//, "") || "npx yearin.ai";
-      rise(c, link, X, 1660, seg(tt, 2.0, 2.5), { kind: "pixel", size: fit(c, link, "pixel", 50, CW), color: FG });
+      rise(c, CLI_COMMAND, X, 1660, seg(tt, 2.0, 2.5), { kind: "pixel", size: 50, color: FG });
     },
   });
   return list;

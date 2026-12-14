@@ -3,12 +3,23 @@ import { best, METRICS, percentile, MIN_GROUP } from "../src/shared/rankings.ts"
 import { compact, escHTML } from "../src/shared/format.ts";
 import { RECAP_HEADERS } from "../src/shared/headers.ts";
 import { publicSnapshot, publicStats } from "../src/shared/recap.ts";
+import { recapHTML } from "../src/web/html.ts";
+import { archetypeAccent } from "../src/video/icons.ts";
 import { socialCard } from "./social-card";
 import type { Env } from "./index";
 
 // Cache rendered bytes only. Every request still checks D1 and the current content
 // digest so updates and removals are respected across Worker isolates.
 const cards = new Map<string, { revision: string; png: ArrayBuffer }>();
+
+let sheet: Promise<string | null> | undefined;
+/** The recap stylesheet (built with the pixel font inside), read once per isolate to inline in every page. */
+async function recapCSS(env: Env, origin: string) {
+  sheet ??= env.ASSETS.fetch(new Request(origin + "/recap/app.css")).then((r) => (r.ok ? r.text() : null), () => null);
+  const css = await sheet;
+  if (css === null) sheet = undefined; // try again on the next request; this one links the file instead
+  return css;
+}
 
 export async function writeRecap(req: Request, env: Env, uuid: string, owner: string, canCreate: boolean, data?: unknown, ranking?: string|null) {
   if (req.method === "DELETE") {
@@ -61,24 +72,31 @@ export async function readRecap(req: Request, env: Env, uuid: string, image: boo
     if (cards.size > 24) cards.delete(cards.keys().next().value!);
     return new Response(png, { headers });
   }
-  const url = escHTML(new URL(req.url).origin + "/r/" + uuid);
+  const origin = new URL(req.url).origin;
+  const url = escHTML(origin + "/r/" + uuid);
   const title = `My ${stats.year} in AI · ${escHTML(stats.archetype.title)}`;
   const t = stats.totals;
   const first = best(global)[0];
   const desc = (first ? `${percentile(first)} · ${METRICS[first.metric][0]} · ` : "") + `${compact(t.tokens)} tokens · ${compact(t.prompts)} prompts · ${t.activeDays} active days · ${stats.streak.longest}-day streak`;
   const card = url + "/og.png?v=" + rev;
-  return new Response(`<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  // The whole page is rendered here, styles inline: it arrives in its final layout and the script only adds behavior.
+  const css = await recapCSS(env, origin);
+  const sans = css && /url\((\/fonts\/Geist-Variable\.[\w.]+\.woff2)\)/.exec(css)?.[1];
+  const styles = css
+    ? (sans ? `<link rel="preload" href="${sans}" as="font" type="font/woff2" crossorigin>` : "") + `<style>${css}</style>`
+    : `<link rel="stylesheet" href="/recap/app.css">`;
+  return new Response(`<!doctype html><html lang="en" style="--accent:${archetypeAccent(stats.archetype.id)}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
 <title>${title} — yearin.ai</title><link rel="canonical" href="${url}"><meta name="description" content="${desc}">
 <meta property="og:site_name" content="yearin.ai"><meta property="og:type" content="website">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}">
 <meta property="og:image" content="${card}"><meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${title} · ${desc}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${card}">
-<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/recap/app.css">
+<link rel="icon" href="/favicon.svg">${styles}
 <script type="module" src="/recap/app.js"></script></head><body>
 <header class="top"><a href="/" class="brand px">yearin.ai</a><span id="year" class="year px">${stats.year}</span><a id="meta" class="meta" href="/">Get your recap ↗</a></header>
-<main id="app"><section><h1>${title}</h1><p>${desc}</p></section></main>
+<main id="app">${recapHTML(stats, true, origin + "/r/" + uuid)}</main>
 <footer class="foot"><a href="/privacy">Privacy</a><a href="/" class="px">npx yearin.ai</a></footer>
 <div class="tip" id="tip" role="tooltip"></div><script type="application/json" id="recap">${JSON.stringify(stats).replaceAll("<", "\\u003c")}</script></body></html>`, { headers });
 }

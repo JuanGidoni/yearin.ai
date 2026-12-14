@@ -209,7 +209,10 @@ main {
 .time {
   font-size: 12px;
   color: var(--mute);
-  min-width: 74px;
+  /* fixed: the duration arrives with the player, and the controls must not move when it does */
+  flex: none;
+  width: 74px;
+  white-space: nowrap;
   text-align: right;
 }
 .icon-btn {
@@ -252,6 +255,18 @@ main {
   text-decoration: none;
 }
 .recap-link .share-link { background: white; }
+/* keeps the width of its widest label, so "Copied!" does not move its neighbours */
+.recap-link .copy-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.recap-link .copy-link::after {
+  content: "Copy link";
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 @media (max-width: 430px) {
   .top { gap: 8px; padding-inline: 14px; }
   .meta[href] { font-size: 12px; padding-inline: 8px; }
@@ -347,10 +362,9 @@ main {
   align-items: center;
   padding: 18px 0 28px;
 }
-.persona canvas {
+.persona svg {
   width: 64px;
   height: auto;
-  image-rendering: pixelated;
   flex: none;
 }
 .persona b {

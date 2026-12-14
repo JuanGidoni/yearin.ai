@@ -44,12 +44,17 @@
         <h1 class="px">Your year <span class="ending">in <span class="hl">AI</span>.<span class="caret" aria-hidden="true"></span></span></h1>
         <p class="lede">Discover how AI shaped your 2026.</p>
         <p class="summary">Turn your local history from Claude Code, Codex, Antigravity, OpenCode and more into stats and a video to share.</p>
+        <div class="pm" id="pm" role="group" aria-label="Run with">
+          <button class="px" type="button" data-cmd="npx yearin.ai" aria-pressed="true">npx</button>
+          <button class="px" type="button" data-cmd="pnpm dlx yearin.ai" aria-pressed="false">pnpm</button>
+          <button class="px" type="button" data-cmd="bunx yearin.ai" aria-pressed="false">bun</button>
+        </div>
         <div class="cmd" id="cmd">
           <span class="prompt px" aria-hidden="true">$</span>
           <code class="px" id="cmd-text">npx yearin.ai</code>
           <button class="copy-btn" id="copy" type="button" aria-label="Copy command">Copy</button>
         </div>
-        <p class="fine">Runs locally with Node.js 24+. You choose what to share.</p>
+        <p class="fine">Runs locally with Node.js 24+ or Bun. You choose what to share.</p>
       </section>
 
       <section class="watch" id="watch">
@@ -98,7 +103,7 @@
           <span class="step-ic" data-ic="run" aria-hidden="true"></span>
           <b class="px">01</b>
           <h3>Run it</h3>
-          <p><button type="button" class="npx" id="npx" aria-label="Copy npx yearin.ai"><code>npx yearin.ai</code></button> in any terminal. No install, no login.</p>
+          <p><button type="button" class="npx" id="npx" aria-label="Copy the command"><code>npx yearin.ai</code></button> in any terminal. No install, no login.</p>
         </div>
         <div>
           <span class="step-ic" data-ic="read" aria-hidden="true"></span>

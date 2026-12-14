@@ -85,8 +85,13 @@ ${logo()}
     process.exit(1);
   }
   if (values.unpublish) {
-    await publishRecap(year);
-    console.log(`  Removed the public recap for ${year}.`);
+    try {
+      await publishRecap(year);
+      console.log(`  Removed your ${year} recap and its preview image.`);
+    } catch (e) {
+      console.error("  Could not unpublish.", e instanceof Error ? e.message : "");
+      process.exitCode = 1;
+    }
     return;
   }
   const port = values.port ? Number(values.port) : 2026;
@@ -156,7 +161,7 @@ ${logo()}
   if (!quiet) stage(3, askRank ? `Join the rankings on ${host}?` : "Rankings");
   let credential: string | undefined;
   const share = rank && (values.share || (askRank && await confirm(
-    "World + country · Public scores and habits. No prompt text.",
+    "Anonymous scores and habits · World + country · No prompt text.",
     "Yes, rank me", "No thanks", [
       "Rounded tokens, API value, prompts and lines. Days and streak.",
       "Agent tokens, output per prompt, title, year and ID hash.",
@@ -208,7 +213,8 @@ ${logo()}
   if (values.out && !writeAtomicJSON(values.out, stats, true)) throw new Error("Failed to save private stats to --out.");
   if (quiet) {
     if (cache) cache.save(partial);
-    process.stdout.write(JSON.stringify(stats, null, 2) + "\n");
+    const result = stats.publicUrl ? { ...stats, unpublishCommand: unpublishCommand(year) } : stats;
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
   }
   if (cache) setImmediate(() => cache.save(partial));
@@ -221,18 +227,28 @@ ${logo()}
     process.exitCode = 1;
   }
   if (share) printRank(stats);
-  if (stats.publicUrl) console.log(`\n  ${lime("↗")} ${bold("Share your recap")}\n  ${bold(cyan(stats.publicUrl))}`);
-  else if (!share && !publish) console.log(gray("  Nothing uploaded."));
+  if (stats.publicUrl) {
+    console.log(`\n  ${lime("↗")} ${bold("Share your recap")}\n  ${bold(cyan(stats.publicUrl))}`);
+    console.log(`  ${gray("Unpublish from this device")}  ${unpublishCommand(year)}`);
+  } else if (!share && !publish) console.log(gray("  Nothing uploaded."));
+  if (stats.global || stats.publicUrl) console.log(gray("  Your contribution is always shown without your name."));
   console.log(`\n  ${lime("♥")}  ${bold("Thanks for taking part!")}\n`);
+}
+
+function unpublishCommand(year: number) {
+  return `${BIN ? "yearin.ai" : "npx yearin.ai"} --unpublish -y ${year}`;
 }
 
 // A short-lived loopback server keeps the private page available after exit.
 // Only IPC carries the stats and URL, never command-line arguments or a file.
 async function preview(stats: Stats, port: number): Promise<string> {
-  const { fork } = await import("node:child_process");
-  const entry = BIN ? process.execPath : new URL(import.meta.url.endsWith(".ts") ? "./preview.ts" : "./preview.js", import.meta.url);
-  const env = BIN ? { ...process.env, YEARIN_AI_PREVIEW: "1" } : process.env;
-  const child = fork(entry, [], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [], env });
+  const { fork, spawn } = await import("node:child_process");
+  const stdio: ["ignore", "ignore", "ignore", "ipc"] = ["ignore", "ignore", "ignore", "ipc"];
+  // A standalone executable relaunches itself (src/cli/bin.ts). Not fork(): in Bun it sets BUN_BE_BUN to load a
+  // module with the bun CLI, which an --aot executable does not include.
+  const child = BIN
+    ? spawn(process.execPath, [], { detached: true, stdio, env: { ...process.env, YEARIN_AI_PREVIEW: "1" } })
+    : fork(new URL(import.meta.url.endsWith(".ts") ? "./preview.ts" : "./preview.js", import.meta.url), [], { detached: true, stdio, execArgv: [] });
   try {
     return await new Promise<string>((resolve, reject) => {
       const fail = () => {

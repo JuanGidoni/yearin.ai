@@ -1,6 +1,6 @@
 // Builds the npm package (dist/) and the landing page (site/dist/).
 //   bun scripts/build.ts [pkg|site]
-import { rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, chmodSync, readdirSync, copyFileSync } from "node:fs";
+import { existsSync, rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, chmodSync, readdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 
@@ -88,10 +88,17 @@ export async function buildPkg() {
   await buildWeb({ out: join(dist, "web") });
 }
 
-/** Standalone executables: `bun run build:bin [target…]` → release/yearin.ai-<target>[.exe] */
+/**
+ * Standalone executables: `bun run build:bin [--no-aot] [target…]` → release/yearin.ai-<target>[.exe]
+ * With Bun ≥ 1.5 every target is built with --trim (drops the Bun and Node APIs the CLI never calls) and the
+ * target of this machine also with --aot (machine code, faster and smaller; it can't cross-compile, so CI builds
+ * each target on its own runner).
+ */
 export const BIN_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "windows-x64"];
 
-export async function buildBin(targets = BIN_TARGETS) {
+export const HOST_TARGET = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}${existsSync("/etc/alpine-release") ? "-musl" : ""}`;
+
+export async function buildBin(targets = BIN_TARGETS, o: { aot?: boolean } = {}) {
   const unknown = targets.filter((t) => !BIN_TARGETS.includes(t));
   if (unknown.length) throw new Error(`unknown target ${unknown.join(", ")} (${BIN_TARGETS.join(", ")})`);
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -109,6 +116,7 @@ export async function buildBin(targets = BIN_TARGETS) {
     const file = join(out, `yearin.ai-${t}${t.startsWith("windows") ? ".exe" : ""}`);
     const r = Bun.spawnSync([
       process.execPath, "build", "--compile", `--target=${target}`, "--minify",
+      ...(Bun.semver.satisfies(Bun.version, ">=1.5.0") ? ["--trim", ...(o.aot !== false && t === HOST_TARGET ? ["--aot"] : [])] : []),
       // a .env or bunfig.toml in the folder the user runs it from must not configure (or preload code into) it
       "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
       ...Object.entries(define).map(([k, v]) => `--define=${k}=${v}`),
@@ -192,6 +200,9 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   const pixel = readdirSync(join(out, "fonts")).find((f) => f.startsWith("GeistPixel-Square."))!;
   const pixelURI = `data:font/woff2;base64,${readFileSync(join(out, "fonts", pixel)).toString("base64")}`;
   const pixelPreloadRx = new RegExp(`\\s*<link rel="preload" href="fonts/${pixel.replace(/\./g, "\\.")}"[^>]*>`);
+  // public recaps inline this sheet in their HTML (worker/recaps.ts): with the font inside, their pixel text never swaps
+  const recapCSS = join(out, "recap/app.css");
+  writeFileSync(recapCSS, readFileSync(recapCSS, "utf8").replace(`url(/fonts/${pixel})`, () => `url(${pixelURI})`));
   const inline = (h: string, linkHref: string, sheet: string) => {
     const embedded = sheet.replace(`url(fonts/${pixel})`, () => `url(${pixelURI})`);
     const outHtml = fonts(h)
@@ -241,7 +252,11 @@ if (import.meta.main) {
       await buildPkg();
       console.log("package → dist/");
     }
-    if (only === "bin") await buildBin(process.argv.length > 3 ? process.argv.slice(3) : undefined);
+    if (only === "bin") {
+      const args = process.argv.slice(3);
+      const targets = args.filter((a) => !a.startsWith("--"));
+      await buildBin(targets.length ? targets : undefined, { aot: !args.includes("--no-aot") });
+    }
     if (!only || only === "site") {
       await buildSite({ site: process.env.SITE_URL ?? DEFAULT_SITE });
       console.log("site → site/dist/");

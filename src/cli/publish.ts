@@ -23,7 +23,7 @@ export async function publishRecap(year: number, stats?: Stats, api = API, ranki
     if (!UUID.test(credentials.uuid) || !/^[a-f0-9]{64}$/.test(credentials.key)) throw new Error();
   } catch (e: any) {
     if (e.code !== "ENOENT") throw new Error("Could not read the local edit key.");
-    if (!stats) throw new Error("No local edit key for this year and site.");
+    if (!stats) throw new Error(`No edit key for ${year} on ${new URL(origin).host}. Use the profile that published the recap.`);
     const key = randomBytes(32).toString("hex");
     credentials = { uuid: await recapId(key), key };
     // Persist before the request so even a lost response leaves the owner able to remove the page.
@@ -41,6 +41,9 @@ export async function publishRecap(year: number, stats?: Stats, api = API, ranki
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(ranking && stats && { "x-yearin-ranking": ranking }) },
     body: stats ? JSON.stringify(data) : undefined,
   });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error("The site rejected this edit key. Use the profile that published the recap.");
+  }
   const result = response.ok ? await response.json() as { uuid: string; linked?: boolean } : null;
   if (result?.uuid !== uuid) throw new Error(`The site could not confirm the change (HTTP ${response.status}).`);
   if (stats && ranking && !result.linked) console.error("         Published without a ranking link. Refresh your ranking to retry.");

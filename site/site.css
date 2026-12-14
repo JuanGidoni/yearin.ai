@@ -156,6 +156,49 @@ h1 {
   margin: 0 0 40px;
   text-wrap: balance;
 }
+/* npx · pnpm · bun: tabs on the command box */
+.pm {
+  display: flex;
+  width: min(520px, 100%);
+  margin-bottom: -1px;
+}
+.pm button {
+  font-size: 16px;
+  color: var(--mute);
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  padding: 7px 14px 5px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.3s;
+}
+.pm button:hover {
+  color: #fff;
+}
+.pm button[aria-pressed="true"] {
+  color: #fff;
+  background: #000;
+  border-color: #fff;
+  position: relative;
+  z-index: 1;
+}
+.pm button:focus {
+  outline: none;
+}
+.pm:has(+ .cmd.done) button[aria-pressed="true"] {
+  border-color: #c6f432;
+  color: #c6f432;
+}
+/* "pnpm dlx yearin.ai" is five characters longer: keep it inside the box on phones */
+@media (max-width: 520px) {
+  .cmd.long code {
+    font-size: min(5.4vw, 24px);
+  }
+}
+.pm button:focus-visible {
+  outline: 2px solid #c6f432;
+  outline-offset: -4px;
+}
 .cmd {
   background: #000;
   display: flex;

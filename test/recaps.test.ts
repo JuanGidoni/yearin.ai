@@ -39,6 +39,7 @@ test("public recaps are opt-in snapshots with a separate edit key and a revocabl
   expect(stored.stats).not.toMatch(sensitive);
   expect(stored.stats).not.toMatch(/"(models|words|projects|commands|cost|favoritePrompt|notes)"/);
   expect((await write("PUT", other, s)).status).toBe(403);
+  expect((await worker.fetch(new Request(api, { method: "DELETE" }), env)).status).toBe(401);
   expect((await write("DELETE", other)).status).toBe(403);
   const html = await (await read()).text();
   expect(html).toContain("My 2026 in AI");
@@ -68,7 +69,7 @@ test("public recaps are opt-in snapshots with a separate edit key and a revocabl
 test("the CLI retains edit access locally and sends only the public fields", async () => {
   const { publishRecap } = await import("../src/cli/publish.ts");
   const { demoStats } = await import("../site/demo.ts");
-  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const dir = mkdtempSync(join(tmpdir(), "recap-test-"));
@@ -82,6 +83,25 @@ test("the CLI retains edit access locally and sends only the public fields", asy
     expect(link).toMatch(/\/r\/[a-f0-9-]{36}$/);
     expect((await fetch(link)).status).toBe(200);
     expect(await publishRecap(s.year, s, api)).toBe(link);
+
+    // A second profile knows the public URL and has its own valid key for the same year.
+    const second = join(dir, "second");
+    process.env.XDG_CONFIG_HOME = second;
+    await expect(publishRecap(s.year, undefined, api)).rejects.toThrow("No edit key");
+    const otherLink = await publishRecap(s.year, s, api);
+    const folder = join(second, "yearin.ai");
+    const file = join(folder, readdirSync(folder)[0]);
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(original), uuid: link.split("/").pop() }));
+    await expect(publishRecap(s.year, undefined, api)).rejects.toThrow("rejected this edit key");
+    expect((await fetch(link)).status).toBe(200);
+    expect((await fetch(link + "/og.png")).status).toBe(200);
+    writeFileSync(file, original);
+    await publishRecap(s.year, undefined, api);
+    expect((await fetch(otherLink)).status).toBe(404);
+    expect((await fetch(link)).status).toBe(200);
+    process.env.XDG_CONFIG_HOME = dir;
+
     const previous = await publishRecap(2025, demoStats(2025), api);
     expect(previous).not.toBe(link);
     await publishRecap(s.year, undefined, api);

@@ -4,6 +4,31 @@ import { DEFAULT_TRACK, type TrackId } from "../src/video/tracks.ts";
 const copy = document.getElementById("copy") as HTMLButtonElement;
 const cmd = document.getElementById("cmd")!;
 const command = document.getElementById("cmd-text")!;
+const npx = document.getElementById("npx");
+
+// npx, pnpm or bun: the choice sets both commands on the page and is remembered
+const PM = "yearin.ai:pm";
+const pms = [...document.querySelectorAll<HTMLButtonElement>("#pm button")];
+const run = () => command.textContent.trim();
+const pick = (b: HTMLButtonElement) => {
+  for (const o of pms) o.setAttribute("aria-pressed", String(o === b));
+  command.textContent = b.dataset.cmd!;
+  cmd.classList.toggle("long", b.dataset.cmd!.length > 15);
+  if (npx) {
+    npx.style.minWidth = "";
+    npx.querySelector("code")!.textContent = b.dataset.cmd!;
+  }
+};
+for (const b of pms) b.addEventListener("click", () => {
+  pick(b);
+  try {
+    localStorage.setItem(PM, b.textContent!);
+  } catch {}
+});
+try {
+  const saved = pms.find((b) => b.textContent === localStorage.getItem(PM));
+  if (saved) pick(saved);
+} catch {}
 let fx: Promise<typeof import("./celebrate.ts")> | null = null;
 const warmFx = () => (fx ??= import("./celebrate.ts"));
 copy.addEventListener("pointerenter", warmFx, { once: true, passive: true });
@@ -12,7 +37,7 @@ let reset = 0;
 copy.addEventListener("click", async () => {
   let ok = true;
   try {
-    await navigator.clipboard.writeText(command.textContent.trim());
+    await navigator.clipboard.writeText(run());
   } catch {
     ok = false;
     const r = document.createRange();
@@ -34,12 +59,11 @@ copy.addEventListener("click", async () => {
 });
 
 // the command in "how it works" copies too
-const npx = document.getElementById("npx");
 let npxReset = 0;
 npx?.addEventListener("click", async () => {
   let ok = true;
   try {
-    await navigator.clipboard.writeText("npx yearin.ai");
+    await navigator.clipboard.writeText(run());
   } catch {
     ok = false;
   }
@@ -47,7 +71,7 @@ npx?.addEventListener("click", async () => {
   npx.style.minWidth = `${npx.offsetWidth}px`; // "Copied!" is shorter: keep the line still
   (await warmFx()).celebrate(code, ok ? "Copied!" : "⌘C");
   clearTimeout(npxReset);
-  npxReset = window.setTimeout(() => (code.textContent = "npx yearin.ai"), 1600);
+  npxReset = window.setTimeout(() => (code.textContent = run()), 1600);
 });
 
 const canvas = document.getElementById("demo") as HTMLCanvasElement;

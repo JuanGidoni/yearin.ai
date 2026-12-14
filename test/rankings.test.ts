@@ -97,6 +97,8 @@ test("linking proves both keys, restricts visibility, and revokes in either dire
   expect((await board()).board[0].uuid).toBeUndefined();
   expect(await (await write(ranking)).json()).toEqual({uuid,linked:true});
   expect((await board()).board[0].uuid).toBe(uuid);
+  expect((await write(ranking,"b".repeat(64),"DELETE")).status).toBe(403);
+  expect((await board()).board[0].uuid).toBe(uuid);
   for(const scope of ["metric=cost","country=ES","metric=night"]) expect(JSON.stringify(await board(scope))).not.toContain(uuid);
   const html=await page();
   expect(html).toContain('"global"');

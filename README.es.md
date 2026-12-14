@@ -20,7 +20,8 @@ Necesita Node.js 24 o superior. Funciona con Claude Code, Codex, Grok Build (Cur
 
 - Todo se lee y se renderiza en tu máquina. Los prompts, el código, los comandos, los nombres de archivo y los proyectos nunca salen de ella.
 - No se envía nada sin que digas que sí: los [rankings](https://yearin.ai/rankings) reciben totales redondeados y hábitos, agentes, título y país; un resumen público (`yearin.ai/r/<uuid>`) muestra tu vídeo, totales, actividad, agentes, herramientas y lenguajes.
-- Si eliges **Yes, rank me** y después **Publish**, tu resumen público se enlaza al ranking mundial.
+- Tu contribución siempre aparece sin tu nombre. Si eliges **Yes, rank me** y después **Publish**, tu resumen público se enlaza al ranking mundial. Alguien que conozca tus hábitos podría reconocerte.
+- Para retirar tu página y su imagen de vista previa, ejecuta `npx yearin.ai --unpublish -y 2026` desde el perfil que la publicó. Usa el año que indica el CLI. Tu puntuación anónima se conserva hasta que ejecutes `--forget`.
 - No compartas la URL local ni `~/.config/yearin.ai/`: guardan las claves de tu vista previa, tu ranking y tu resumen.
 
 ## Opciones

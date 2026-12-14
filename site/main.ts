@@ -22,11 +22,11 @@ const pick = (b: HTMLButtonElement) => {
 for (const b of pms) b.addEventListener("click", () => {
   pick(b);
   try {
-    localStorage.setItem(PM, b.textContent!);
+    localStorage.setItem(PM, b.dataset.pm!);
   } catch {}
 });
 try {
-  const saved = pms.find((b) => b.textContent === localStorage.getItem(PM));
+  const saved = pms.find((b) => b.dataset.pm === localStorage.getItem(PM));
   if (saved) pick(saved);
 } catch {}
 let fx: Promise<typeof import("./celebrate.ts")> | null = null;

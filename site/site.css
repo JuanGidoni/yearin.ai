@@ -172,8 +172,20 @@ h1 {
   cursor: pointer;
   transition: color 0.15s, border-color 0.3s;
 }
+.pm button svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 7px;
+  vertical-align: -1px;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
 .pm button:hover {
   color: #fff;
+}
+.pm button:hover svg,
+.pm button[aria-pressed="true"] svg {
+  opacity: 1;
 }
 .pm button[aria-pressed="true"] {
   color: #fff;

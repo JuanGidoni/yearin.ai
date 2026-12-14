@@ -283,6 +283,8 @@ export function startTiles() {
     depth: Number(el.dataset.depth) || 1,
     phase: i * 1.7,
     shown: true,
+    position: "",
+    tilt: "",
   }));
 
   let winW = innerWidth, winH = innerHeight;
@@ -314,10 +316,11 @@ export function startTiles() {
     play({ name: tile.el.dataset.name || "Your agent", color, logo: logoSVG(tile.el) }, { tile: tile.el, planet: tile.planet!.cv, size: tile.el.offsetWidth });
   });
 
-  addEventListener("pointermove", (e: PointerEvent) => {
-    px = e.clientX / winW;
-    py = e.clientY / winH;
-    if (e.pointerType !== "mouse" || !visible) return;
+  let pointer: PointerEvent | null = null;
+  const hover = () => {
+    const e = pointer;
+    pointer = null;
+    if (!e || !visible) return;
     const h = planetAt(e);
     if (h === hot) return;
     hot?.el.classList.remove("hot");
@@ -325,6 +328,15 @@ export function startTiles() {
     hero.classList.toggle("on-planet", !!h);
     if (h && !hot) game(); // warm it up
     hot = h;
+  };
+  addEventListener("pointermove", (e: PointerEvent) => {
+    if (!visible) return;
+    px = e.clientX / winW;
+    py = e.clientY / winH;
+    if (e.pointerType !== "mouse") return;
+    // Hit-test once per frame, before writing transforms. Reduced motion has no frame loop.
+    if (reduce && !pointer) requestAnimationFrame(hover);
+    pointer = e;
   }, { passive: true });
 
   const syncScroll = () => {
@@ -337,6 +349,7 @@ export function startTiles() {
     for (const tile of tiles) if (tile.planet && tile.shown) drawPlanet(tile.planet, t);
   };
   const frame = (now: number) => {
+    if (pointer) hover();
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     t += dt;
@@ -349,8 +362,10 @@ export function startTiles() {
       const ry = -14 + (cx - 0.5) * 50 * d;
       const rx = 12 - (cy - 0.5) * 40 * d;
       const fy = Math.sin(t * 0.9 + tile.phase) * 7 * d;
-      tile.el.style.transform = `translate3d(${((cx - 0.5) * -26 * d).toFixed(1)}px, ${((cy - 0.5) * -18 * d + fy).toFixed(1)}px, 0)`;
-      tile.logo.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+      const position = `translate3d(${((cx - 0.5) * -26 * d).toFixed(1)}px, ${((cy - 0.5) * -18 * d + fy).toFixed(1)}px, 0)`;
+      const tilt = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+      if (position !== tile.position) tile.el.style.transform = tile.position = position;
+      if (tilt !== tile.tilt) tile.logo.style.transform = tile.tilt = tilt;
     }
     acc += dt;
     if (acc >= 1 / FPS) {

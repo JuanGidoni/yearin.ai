@@ -1,9 +1,11 @@
+import { rankCard } from "./rank-card.ts";
+import { best, METRICS, percentile, rarity } from "../shared/rankings.ts";
 import type { Stats } from "../shared/types.ts";
 import { accentRamp, compact, countryName, escHTML as esc, formatTime, int, money, pct, hour12, shortDate, topPct, duration, WEEKDAYS, MONTHS } from "../shared/format.ts";
 import { buildHeatmap } from "../shared/heatmap.ts";
 import { Player } from "../video/player.ts";
 import { loadAssets, archetypeAccent, W, H, type VideoOptions } from "../video/render.ts";
-import { TRACKS, type TrackId } from "../video/music.ts";
+import { DEFAULT_TRACK, TRACKS, type TrackId } from "../video/tracks.ts";
 import { agentMark, makerMark, markHTML } from "../shared/logos.ts";
 import { iconPixels } from "../video/icons.ts";
 
@@ -56,7 +58,9 @@ function linkControls(url: string) {
 }
 
 async function boot() {
-  const s: Stats = recap ? JSON.parse(recap.textContent) : window.__YEARIN_AI__ ?? (await (await fetch("/stats.json")).json());
+  const data = recap ?? document.getElementById("local-stats");
+  const s: Stats = data ? JSON.parse(data.textContent) : window.__YEARIN_AI__ ?? (await (await fetch("/stats.json" + location.search)).json());
+  data?.remove();
   $("#year").textContent = String(s.year);
   if (published) s.publicUrl = location.origin + location.pathname;
   else $("#meta").textContent = `read locally in ${(s.collectMs / 1000).toFixed(1)}s`;
@@ -69,19 +73,21 @@ async function boot() {
     app.innerHTML = `<div class="empty"><p class="px" style="font-size:32px;color:#fff">No agent history for ${s.year}</p><p>Use Claude Code, Codex, Antigravity, Grok Build, OpenCode, Copilot CLI, Junie, Grok… and come back.</p></div>`;
     return;
   }
+  const assets = loadAssets(s, "/");
   app.innerHTML = playerHTML(s) + `<div class="stats">${statsHTML(s)}</div>`;
   if (s.publicUrl && /^https?:\/\//.test(s.publicUrl)) {
     const links = linkControls(s.publicUrl);
     $(".controls").after(links);
   }
+  rankCard(s, ACCENT);
   drawPersona(s);
   tooltips();
-  await loadAssets(s, "/");
-  const music = storeGet("music", "pixel") as TrackId;
+  await assets;
+  const music = storeGet("music", DEFAULT_TRACK);
   const opts: VideoOptions = {
     showCost: !published && storeGet("cost", "1") === "1",
     showProject: !published && storeGet("project", "0") === "1",
-    music: TRACKS.some((t) => t.id === music) ? music : "pixel",
+    music: TRACKS.find((t) => t.id === music)?.id ?? DEFAULT_TRACK,
   };
   setupPlayer(s, opts);
 }
@@ -225,6 +231,19 @@ function worldwide(s: Stats) {
   if (!g) return "";
   if (g.early || g.tokens === undefined)
     return `<div class="world"><span class="world-title px">Worldwide</span><span class="world-sub">You're one of the first ${int(g.total)} people to share. Rankings open once more join.</span></div>`;
+  const ranks = best(g);
+  if (ranks.length) {
+    const chips = ranks.map(p => `<span class="chip"><b class="px">${percentile(p)}</b> ${METRICS[p.metric][0]}
+      · #${int(p.position)} worldwide${p.local && g.country ? ` · #${int(p.local)} in ${esc(countryName(g.country))}` : ""}</span>`);
+    return `<div class="world"><span class="world-title px">Worldwide</span><span class="world-sub">${int(g.total)} participants</span>
+      <div class="chips">${chips.join("")}</div>
+      ${g.personality ? `<p>${rarity(g)} of participants share this AI personality · ${esc(s.archetype.title)}</p>` : ""}
+      <details><summary>Share a ranking card</summary>
+        <canvas id="rank-card" width="1200" height="630" aria-label="Preview your ranking card"></canvas>
+        <select id="rank-select" aria-label="Rank to share">${ranks.map(r => `<option>${METRICS[r.metric][0]}</option>`).join("")}</select>
+        <button id="rank-save">Save PNG</button> <button id="rank-share">Share PNG</button>
+      </details></div>`;
+  }
   const items = ([
     ["tokens", g.tokens],
     ["API value", g.cost],
@@ -305,11 +324,15 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
   const timeEl = $("#time");
   const toggleBtn = $("#toggle");
   const muteBtn = $("#mute");
+  const panel = $(".player");
+  new ResizeObserver(([entry]) => {
+    panel.style.setProperty("--player-height", Math.ceil(entry.contentRect.height) + "px");
+  }).observe(panel);
   const player = new Player(canvas, s, opts);
   (window as any).__yearin = player;
   let lastTime = "";
   player.onTick = (t, d) => {
-    fill.style.width = ((t / d) * 100).toFixed(2) + "%";
+    fill.style.transform = `scaleX(${(t / d).toFixed(4)})`;
     const txt = `${formatTime(t)} / ${formatTime(d)}`;
     if (txt !== lastTime) {
       lastTime = txt;
@@ -320,7 +343,7 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
     screen.classList.toggle("playing", p);
     toggleBtn.innerHTML = p ? ICON_PAUSE : ICON_PLAY;
   };
-  player.draw();
+  player.onTick(player.pos, player.tl.duration);
   screen.addEventListener("click", () => player.toggle());
   toggleBtn.addEventListener("click", () => player.toggle());
   muteBtn.addEventListener("click", () => {
@@ -366,18 +389,18 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
   cost.checked = opts.showCost;
   project.checked = opts.showProject;
   let blob: Blob | null = null;
-  let timer = 0;
   const update = () => {
     opts.showCost = cost.checked;
     opts.showProject = project.checked;
-    opts.music = (radios.find((r) => r.checked)?.value as TrackId) || "pixel";
+    opts.music = (radios.find((r) => r.checked)?.value as TrackId) || DEFAULT_TRACK;
     storeSet("music", opts.music);
     if (!published) storeSet("cost", opts.showCost ? "1" : "0");
     if (!published) storeSet("project", opts.showProject ? "1" : "0");
     blob = null;
     $("#dlLabel").textContent = "Download video";
-    clearTimeout(timer);
-    timer = window.setTimeout(() => player.rebuild(), 120);
+    share.hidden = true;
+    $("#dlNote").textContent = `1080×1920 MP4${opts.music === "none" ? "" : " with sound"}, rendered by your browser.`;
+    player.rebuild();
   };
   cost.addEventListener("change", update);
   project.addEventListener("change", update);
@@ -399,13 +422,15 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
   const share = $<HTMLButtonElement>("#share");
   dl.addEventListener("click", async () => {
     if (blob) return save(blob, "mp4");
-    dl.disabled = true;
+    const controls = [dl, cost, project, ...radios];
+    for (const control of controls) control.disabled = true;
+    if (player.playing) player.pause();
     const label = $("#dlLabel");
     const bar = $("#bar");
     const t0 = performance.now();
     try {
-      const { exportMP4 } = await import("../video/export.ts");
-      const music = await player.music;
+      label.textContent = "Preparing video…";
+      const [{ exportMP4 }, music] = await Promise.all([import("../video/export.ts"), player.music]);
       const made = await exportMP4(player.tl, music, (p) => {
         bar.style.width = p * 100 + "%";
         label.textContent = `Rendering ${Math.round(p * 100)}%`;
@@ -415,7 +440,7 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
       // say so when this browser could only make a file that some apps won't play
       const gaps = [
         made.video !== "avc" && `the video is ${made.video.toUpperCase()}, not H.264`,
-        music && !made.audio && "it has no sound",
+        opts.music !== "none" && !made.audio && "it has no sound",
         made.audio === "opus" && "the sound is Opus, not AAC",
       ].filter(Boolean);
       if (gaps.length) $("#dlNote").textContent = `This browser can't do better: ${gaps.join(" and ")}. For a file every app plays, export it from Chrome or Edge.`;
@@ -426,7 +451,7 @@ function setupPlayer(s: Stats, opts: VideoOptions) {
       label.textContent = e?.message?.slice(0, 60) || "Export failed";
     } finally {
       bar.style.width = "0";
-      dl.disabled = false;
+      for (const control of controls) control.disabled = false;
     }
   });
   share.addEventListener("click", () => blob && navigator.share({ files: [file(blob, "mp4")], text: `My ${s.year} in AI. ${s.publicUrl || "https://yearin.ai"}` }).catch(() => {}));

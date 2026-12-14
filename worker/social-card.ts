@@ -1,3 +1,4 @@
+import { best, METRICS, percentile } from "../src/shared/rankings.ts";
 // Indexed PNG with a tiny Geist Pixel atlas. No browser, font fetch or user-supplied image.
 import glyphs from "./card-font.json";
 import { archetypeAccent, iconPixels } from "../src/video/icons.ts";
@@ -66,6 +67,8 @@ export async function socialCard(s: Stats) {
   const icon = iconPixels(id, hex);
   for (const p of icon.px) rect(cx + (p.x - icon.w/2)*15, cy + (p.y - icon.h/2)*15, 15, 15, color(parseInt(p.color.slice(1), 16)));
   text("yearin.ai", 59, 49, 1.65, white);
+  const rank = best(s.global)[0];
+  if (rank) text(`${percentile(rank)} - ${METRICS[rank.metric][0]}`, 285, 53, 1.24, accent, 434);
   text(`My ${s.year} in AI.`, 60, 127, 2.1, white);
   text(title, 55, 199, 3.8, accent, 657);
   const t = s.totals;

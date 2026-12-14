@@ -1,6 +1,7 @@
 // Terminal UI without dependencies: brand colors, the shimmering pixel logo, a pixel progress loader,
 // a checkbox list and a yes/no toggle. Falls back to plain text when the output is not a TTY.
 import { emitKeypressEvents } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 
 export const tty = !!process.stdout.isTTY && !process.env.NO_COLOR;
 export const interactive = !!process.stdin.isTTY && !!process.stdout.isTTY && !process.env.CI;
@@ -26,8 +27,8 @@ export const inverse = esc("7", "27");
 
 const out = process.stdout;
 const write = (s: string) => out.write(s);
-const hideCursor = () => tty && write("\x1b[?25l");
-const showCursor = () => tty && write("\x1b[?25h");
+const hideCursor = () => interactive && write("\x1b[?25l");
+const showCursor = () => interactive && write("\x1b[?25h");
 process.on("exit", showCursor);
 
 // ── logo ───────────────────────────────────────────────────────────────────────────
@@ -80,62 +81,34 @@ function bar(p: number) {
 }
 const SPIN = ["▖", "▘", "▝", "▗"];
 
-export interface Step {
-  label: string;
-  run: (update: (detail: string, progress?: number) => void) => Promise<unknown>;
-  /** shown for at least this long so each step can be read */
-  min?: number;
+/** Numbered sections stay in the scrollback, even for an instant cache hit. */
+export function stage(n: number, title: string) {
+  console.log(`\n  ${cyan(String(n).padStart(2, "0"))}${gray("/04")}  ${bold(title)}`);
 }
 
-/** Runs steps one after another under the animated logo, each with a live detail and progress bar. */
-export async function loader(title: string, steps: Step[]) {
-  if (!tty) {
-    console.log(`  ${title}`);
-    for (const s of steps) {
-      await s.run(() => {});
-      console.log(`  ✓ ${s.label}`);
-    }
-    return;
+export async function progress<T>(label: string, run: (update: (detail: string, p: number) => void) => Promise<T>) {
+  if (!interactive) {
+    console.log(gray("         " + label));
+    return run(() => {});
   }
+  let detail = "", fraction = -1, tick = 0;
+  let done = false;
+  const draw = redraw(() => {
+    if (done) return "";
+    const status = fraction >= 0 ? `\n         ${bar(fraction)} ${gray(Math.round(fraction * 100) + "%")}` : "";
+    return `      ${lime(SPIN[tick++ % 4])}  ${gray(label)} ${detail}${status}\n`;
+  });
   hideCursor();
-  const t0 = performance.now();
-  const doneLines: string[] = [];
-  let current = "", detail = "", progress = -1, drawn = 0;
-  const draw = () => {
-    const t = (performance.now() - t0) / 1000;
-    const lines = [
-      logo(t),
-      "",
-      `  ${dim(title)}`,
-      "",
-      ...doneLines,
-      current ? `  ${lime(SPIN[Math.floor(t * 10) % 4])} ${current}${detail ? gray("  " + detail) : ""}` : "",
-      progress >= 0 ? `    ${bar(progress)} ${gray(Math.round(progress * 100) + "%")}` : "",
-    ];
-    if (drawn) write(`\x1b[${drawn}A\x1b[0J`);
-    const text = lines.join("\n") + "\n";
-    write(text);
-    drawn = text.split("\n").length - 1;
-  };
-  const timer = setInterval(draw, 60);
+  draw();
+  const timer = setInterval(draw, 80);
   try {
-    for (const s of steps) {
-      current = s.label;
-      detail = "";
-      progress = -1;
-      const started = performance.now();
-      await s.run((d, p) => {
-        detail = d;
-        if (p !== undefined) progress = p;
-      });
-      const left = (s.min ?? 220) - (performance.now() - started);
-      if (left > 0) await new Promise((r) => setTimeout(r, left));
-      doneLines.push(`  ${lime("✓")} ${s.label}${detail ? gray("  " + detail) : ""}`);
-      current = "";
-      progress = -1;
-    }
+    return await run((d, p) => {
+      detail = d;
+      fraction = p;
+    });
   } finally {
     clearInterval(timer);
+    done = true;
     draw();
     showCursor();
   }
@@ -172,7 +145,10 @@ function redraw(render: () => string) {
     if (drawn) write(`\x1b[${drawn}A\x1b[0J`);
     const text = render();
     write(text);
-    drawn = text.split("\n").length - 1;
+    // A wrapped line occupies more than one terminal row. Exclude ANSI colors.
+    const width = out.columns || 80;
+    drawn = stripVTControlCharacters(text).split("\n").slice(0, -1)
+      .reduce((n, line) => n + Math.max(1, Math.ceil([...line].length / width)), 0);
   };
 }
 
@@ -188,14 +164,16 @@ export async function checklist(question: string, choices: Choice[]): Promise<bo
   const picked = choices.map((c) => c.checked);
   hideCursor();
   const width = Math.max(...choices.map((c) => c.label.length));
+  let done = false;
   const paint = redraw(() => {
+    if (done) return "";
     const rows = choices.map((c, i) => {
       const box = picked[i] ? lime("■") : gray("□");
       const label = i === cursor ? bold(c.label.padEnd(width)) : picked[i] ? c.label.padEnd(width) : gray(c.label.padEnd(width));
-      return `  ${i === cursor ? lime("›") : " "} ${box} ${label}  ${gray(c.hint || "")}`;
+      return `     ${i === cursor ? lime("›") : " "} ${box} ${label}  ${gray(c.hint || "")}`;
     });
     const n = picked.filter(Boolean).length;
-    return `  ${bold(question)}\n  ${gray("↑↓ move · space toggle · a all · enter confirm")}\n\n${rows.join("\n")}\n\n  ${gray(`${n} of ${choices.length} selected`)}\n`;
+    return `         ${gray(question)}\n${rows.join("\n")}\n         ${gray(`${n}/${choices.length} · ↑↓ move · Space toggle · a all · Enter confirm`)}\n`;
   });
   paint();
   await keys((k) => {
@@ -211,32 +189,48 @@ export async function checklist(question: string, choices: Choice[]): Promise<bo
     }
     paint();
   });
+  done = true;
+  paint();
   showCursor();
-  write("\n");
   return picked;
 }
 
-/** Yes/no toggle with a preselected answer; `extra` keys can show more information. */
-export async function confirm(question: string, body: string[], yes: string, no: string, initial: boolean, extra?: Record<string, { label: string; show: () => string }>): Promise<boolean> {
-  let value = initial;
-  let note = "";
-  hideCursor();
+/** The highlighted choice is only submitted on Enter. D toggles the field list. */
+export async function confirm(hint: string, yes: string, no: string, details: string[]): Promise<boolean> {
+  let value = true;
+  let expanded = false;
+  let done = false;
+  const choice = (text: string, selected: boolean) => {
+    if (!selected) return gray(` ${text} `);
+    return tty ? inverse(lime(` ${text} `)) : `[${text}]`;
+  };
   const paint = redraw(() => {
-    const y = value ? inverse(lime(` ${yes} `)) : gray(` ${yes} `);
-    const n = !value ? inverse(` ${no} `) : gray(` ${no} `);
-    const help = gray(`←→ choose · enter confirm${extra ? " · " + Object.entries(extra).map(([k, e]) => `${k} ${e.label}`).join(" · ") : ""}`);
-    return `  ${bold(question)}\n${body.map((l) => "  " + l).join("\n")}\n\n  ${y}  ${n}\n  ${help}\n${note ? note + "\n" : ""}`;
+    if (done) return "";
+    const lines = [
+      `         ${gray(hint)}`,
+      ...(expanded ? details.map(d => `         ${gray(d)}`) : []),
+      "",
+      `         ${choice(yes, value)}  ${choice(no, !value)}`,
+      `         ${gray("← → choose  ·  Enter confirm  ·  d " + (expanded ? "less" : "details"))}`,
+    ];
+    return lines.join("\n") + "\n";
   });
-  paint();
-  await keys((k) => {
-    if (k === "left" || k === "right" || k === "tab" || k === "h" || k === "l") value = !value;
-    else if (k === "y") value = true;
-    else if (k === "n") value = false;
-    else if (k === "return" || k === "enter") return true;
-    else if (extra?.[k]) note = note ? "" : extra[k].show();
+  hideCursor();
+  try {
     paint();
-  });
-  showCursor();
-  write("\n");
-  return value;
+    await keys((k) => {
+      if (k === "tab") value = !value;
+      else if (k === "left" || k === "h" || k === "y") value = true;
+      else if (k === "right" || k === "l" || k === "n") value = false;
+      else if (k === "return" || k === "enter") return true;
+      else if (k === "d") expanded = !expanded;
+      else return;
+      paint();
+    });
+    return value;
+  } finally {
+    done = true;
+    paint();
+    showCursor();
+  }
 }

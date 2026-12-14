@@ -26,6 +26,8 @@ export interface Launch {
 }
 
 const W = 200, H = 240;
+/** room the side layout's columns take beside the field: 2 × 150px, the 4px XP bar and 3 × 10px gaps (bugs-style.ts) */
+const SIDE = 334;
 const SY = H - 22; // the ship's top row
 const SHIP_N = 13, COL = 18, ROW = 14, CY = 12;
 const BEST = "yearin.ai:bugs:best", AUDIO = "yearin.ai:bugs:audio";
@@ -418,13 +420,17 @@ export async function play(pilot: Pilot, from?: Launch) {
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", "Squash the bugs, a minigame");
   root.innerHTML = `<div class="bugs-box">
-    <div class="bugs-hud px">
+    <div class="bugs-hud bugs-score px">
       <span>Score <b data-score>000000</b></span>
       <span class="bugs-mult" data-mult></span>
+    </div>
+    <div class="bugs-hud bugs-run px">
       <span>Lv <b data-level>1</b></span>
       <span>Wave <b data-wave>1</b></span>
       <span class="bugs-lives" data-lives></span>
       <span class="bugs-best">Best <b data-best>000000</b></span>
+    </div>
+    <div class="bugs-ctl px">
       <button type="button" class="bugs-btn" data-mute></button>
       <button type="button" class="bugs-btn" data-close aria-label="Close the game">Esc</button>
     </div>
@@ -439,12 +445,12 @@ export async function play(pilot: Pilot, from?: Launch) {
     <div class="bugs-foot">
       <button type="button" class="bugs-vibe px" data-vibe><span>Vibe</span><i><b data-vibe-bar></b></i>${touch ? "" : "<kbd>E</kbd>"}</button>
       <span class="bugs-kit" data-kit></span>
-      <span class="bugs-help">${touch ? "Drag to move · it fires on its own" : "← → or mouse · Space dash · E vibe · P pause"}</span>
+      <span class="bugs-help">${(touch ? ["Drag anywhere to move", "it fires on its own"] : ["← → or mouse", "Space dash", "E vibe", "P pause"]).map((s) => `<span>${s}</span>`).join("")}</span>
     </div>
   </div>`;
   document.body.append(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-  const box = $(".bugs-box"), cv = $<HTMLCanvasElement>("canvas"), scr = $("[data-screen]");
+  const box = $(".bugs-box"), stage = $(".bugs-stage"), cv = $<HTMLCanvasElement>("canvas"), scr = $("[data-screen]");
   const $score = $("[data-score]"), $mult = $("[data-mult]"), $level = $("[data-level]"), $wave = $("[data-wave]"), $best = $("[data-best]"), $lives = $("[data-lives]");
   const $xp = $("[data-xp]"), $vibe = $<HTMLButtonElement>("[data-vibe]"), $vibeBar = $("[data-vibe-bar]"), $kit = $("[data-kit]");
   const $boss = $("[data-boss]"), $says = [...root.querySelectorAll<HTMLElement>("[data-say]")];
@@ -479,14 +485,30 @@ export async function play(pilot: Pilot, from?: Launch) {
     for (let i = 0; i <= n; i++) put(x0 + ((x1 - x0) * i) / n + (jitter ? (rnd() - 0.5) * jitter : 0), y0 + ((y1 - y0) * i) / n, c);
   };
 
-  const fit = () => {
-    // whole art pixels when there's room for 3× or more; below that, any size beats a tiny field
-    const s = Math.min((innerWidth - 24) / W, (innerHeight - 112) / H);
-    const S = s >= 3 ? Math.floor(s) : s;
-    cv.style.width = box.style.width = `${W * S}px`;
-    cv.style.height = `${H * S}px`;
+  // whole art pixels when there's room for 3× or more; below that, any size beats a tiny field
+  const whole = (s: number) => (s >= 3 ? Math.floor(s) : s);
+  const size = (s: number, side: boolean) => {
+    root.classList.toggle("side", side);
+    // too narrow for one HUD row: score and buttons on top, the run's stats below
+    root.classList.toggle("tight", !side && W * s < 620);
+    cv.style.width = stage.style.width = `${W * s}px`;
+    cv.style.height = `${H * s}px`;
+    box.style.width = side ? "" : `${W * s}px`;
   };
-  fit();
+  const fit = () => {
+    const iw = innerWidth - 24, ih = innerHeight - 24;
+    // stacked: HUD above the field and controls below, as tall as they wrap at that width
+    let s = Math.min(iw / W, (ih - 88) / H);
+    for (let i = 0; i < 4; i++) {
+      size(whole(s), false);
+      const n = Math.min(iw / W, (ih - box.offsetHeight + cv.offsetHeight) / H);
+      if (n >= s - 0.01) break;
+      s = n;
+    }
+    // short, wide windows: HUD and controls in columns either side, so the field takes the whole height
+    const side = whole(Math.min((iw - SIDE) / W, ih / H));
+    if (side > whole(s) * 1.15) size(side, true);
+  };
 
   const tint = abgr(pilot.color);
   const ship = logoSprite(logo, tint) || sprite(SHIP, tint);
@@ -535,12 +557,12 @@ export async function play(pilot: Pilot, from?: Launch) {
     $best.textContent = pad(Math.max(best, score));
     const m = mult();
     $mult.textContent = m > 1 ? `x${m}` : "";
-    $lives.innerHTML = Array.from({ length: maxLives }, (_, i) => icon(HEART, i < lives ? "#ff6fae" : "#262626")).join("") + (shieldOn ? icon(SHIELD_ICON, "#ffffff") : "");
+    $lives.innerHTML = Array.from({ length: maxLives }, (_, i) => icon(HEART, i < lives ? "#ff6fae" : "#262626")).join("") + icon(SHIELD_ICON, "#ffffff").replace("<svg", `<svg class="bugs-shield${shieldOn ? "" : " off"}"`);
     $lives.setAttribute("aria-label", `${lives} ${lives === 1 ? "life" : "lives"} left`);
   };
   const bars = () => {
     const x = Math.round((xp / need) * 100);
-    if (x !== shown.xp) $xp.style.width = `${(shown.xp = x)}%`;
+    if (x !== shown.xp) $xp.style.setProperty("--xp", `${(shown.xp = x)}%`);
     const v = vibeT > 0 ? Math.round((vibeT / 5) * 100) : Math.round(vibe * 100);
     if (v !== shown.vibe) {
       $vibeBar.style.width = `${(shown.vibe = v)}%`;
@@ -565,6 +587,7 @@ export async function play(pilot: Pilot, from?: Launch) {
       .filter((id) => lv[id])
       .map((id) => `<span title="${esc(UPS[id].name)} · Lv ${lv[id]}" style="color:${UPS[id].color}">${icon(UPS[id].icon, UPS[id].color)}<b>${lv[id]}</b></span>`)
       .join("");
+    fit();
   };
   const setAudio = (a: Audio) => {
     audio = a;
@@ -575,6 +598,7 @@ export async function play(pilot: Pilot, from?: Launch) {
     } catch {}
     $mute.textContent = AUDIO_LABEL[a];
     $mute.setAttribute("aria-label", `${AUDIO_LABEL[a]}. Switch to ${AUDIO_LABEL[AUDIO_NEXT[a]].toLowerCase()}`);
+    fit();
   };
   setAudio(audio);
   /** the main theme carries on through every regular wave without restarting; each boss fight has its own */
@@ -791,7 +815,7 @@ export async function play(pilot: Pilot, from?: Launch) {
     }
   };
   const renderLevel = () => {
-    show(`<p class="px bugs-kicker">Level up · Lv ${level - pending + 1}</p>
+    show(`<p class="px bugs-kicker bugs-lvl">Level up · Lv ${level - pending + 1}</p>
       <h2 class="px">Pick an upgrade</h2>
       <div class="bugs-cards">${choices
         .map((id, i) => {
@@ -1917,7 +1941,10 @@ export async function play(pilot: Pilot, from?: Launch) {
     const r = cv.getBoundingClientRect();
     return ((e.clientX - r.left) / r.width) * W;
   };
-  cv.addEventListener("pointerdown", (e) => {
+  // the mouse steers over the field; a finger anywhere but the buttons, so it can drag below the field
+  // and keep the ship in sight
+  root.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" ? e.target !== cv : (e.target as Element).closest("button")) return;
     e.preventDefault();
     sfx.wake();
     if (paused) return pause(false);
@@ -1926,15 +1953,15 @@ export async function play(pilot: Pilot, from?: Launch) {
     target = fieldX(e);
     cv.setPointerCapture(e.pointerId);
   });
-  cv.addEventListener("pointermove", (e) => {
-    if (e.pointerType === "mouse" || holding) target = fieldX(e);
+  root.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse" ? e.target === cv : holding) target = fieldX(e);
   });
   const release = (e: PointerEvent) => {
     holding = false;
     if (e.pointerType !== "mouse") target = null;
   };
-  cv.addEventListener("pointerup", release);
-  cv.addEventListener("pointercancel", release);
+  root.addEventListener("pointerup", release);
+  root.addEventListener("pointercancel", release);
   cv.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && !holding && (target = null));
   root.addEventListener("click", (e) => {
     const el = (e.target as Element).closest<HTMLElement>("button");
@@ -1990,6 +2017,9 @@ export async function play(pilot: Pilot, from?: Launch) {
   newWave();
   hud();
   show(titleHTML());
+  // the HUD wraps by what it holds and the pixel font's width: size the field again once both are in
+  fit();
+  document.fonts?.ready.then(() => root.isConnected && fit());
   music?.play(TITLE);
   draw();
   raf = requestAnimationFrame(loop);

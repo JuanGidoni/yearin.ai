@@ -13,9 +13,20 @@ const top = <T,>(o: Record<string, number>, n: number, map: (k: string, v: numbe
     .map(([k, v]) => map(k, v));
 
 export function buildStats(d: Data, year: number, names: Record<string, string>, collectMs: number): Stats {
-  const sessions = Object.values(d.sessions);
-  const sessionsByAgent: Record<string, number> = {};
-  for (const s of sessions) sessionsByAgent[s.agent] = (sessionsByAgent[s.agent] || 0) + 1;
+  const sessionsByAgent: Record<string, number> = Object.create(null);
+  let sessions = 0, activeMs = 0, promptedMs = 0, withPrompts = 0;
+  let longestSession: Data["sessions"][string] | null = null;
+  for (const key in d.sessions) {
+    const s = d.sessions[key];
+    sessions++;
+    sessionsByAgent[s.agent] = (sessionsByAgent[s.agent] || 0) + 1;
+    activeMs += s.active;
+    if (s.prompts > 0) {
+      withPrompts++;
+      promptedMs += s.active;
+    }
+    if (!longestSession || s.active > longestSession.active || (s.active === longestSession.active && s.start < longestSession.start)) longestSession = s;
+  }
   const agents = Object.entries(d.agents)
     .map(([id, a]) => ({
       id,
@@ -97,16 +108,17 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
   const weekend = (d.weekdays[0] + d.weekdays[6]) / wdTotal;
   const favoriteWeekday = d.weekdays.indexOf(Math.max(...d.weekdays));
 
-  const longestSession = sessions.reduce<(typeof sessions)[number] | null>((b, s) => (!b || s.active > b.active ? s : b), null);
-  const activeMs = sessions.reduce((a, s) => a + s.active, 0);
-  const withPrompts = sessions.filter((s) => s.prompts > 0);
-
   const projects = Object.entries(d.projects)
     .map(([path, p]) => ({ path, name: projectName(path), prompts: p.prompts, tokens: p.tokens, agents: Object.keys(p.agents).map((a) => names[a] || a) }))
     .filter((p) => p.name && p.name !== "~" && (p.prompts > 0 || p.tokens > 0))
     .sort((a, b) => b.prompts - a.prompts || b.tokens - a.tokens);
 
-  const fav = top(d.shortPrompts, 1, (k, v) => ({ text: k, count: v }))[0];
+  // No need to sort thousands of prompts. Break ties independently of worker completion order.
+  let fav: Stats["favoritePrompt"] = null;
+  for (const text in d.shortPrompts) {
+    const count = d.shortPrompts[text];
+    if (count >= 3 && (!fav || count > fav.count || (count === fav.count && text < fav.text))) fav = { text, count };
+  }
   const prompts = d.prompts.count;
 
   const s: Stats = {
@@ -119,7 +131,7 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
       ...usage,
       cost,
       prompts,
-      sessions: sessions.length,
+      sessions,
       messages,
       toolCalls,
       activeDays,
@@ -144,13 +156,14 @@ export function buildStats(d: Data, year: number, names: Record<string, string>,
     longestSession: longestSession && longestSession.active > 0
       ? { agent: names[longestSession.agent] || longestSession.agent, ms: longestSession.active, start: longestSession.start, project: projectName(longestSession.project), prompts: longestSession.prompts }
       : null,
-    avgSessionMin: withPrompts.length ? withPrompts.reduce((a, s) => a + s.active, 0) / withPrompts.length / 60000 : 0,
+    avgSessionMin: withPrompts ? promptedMs / withPrompts / 60000 : 0,
     projects: projects.slice(0, 8),
     tools: top(d.tools, 8, (name, count) => ({ name, count })),
     commands: top(d.commands, 8, (name, count) => ({ name, count })),
     languages: top(d.languages, 8, (name, count) => ({ name, count })),
     slash: top(d.slash, 6, (name, count) => ({ name, count })),
-    favoritePrompt: fav && fav.count >= 3 ? fav : null,
+    favoritePrompt: fav,
+    matches: { ...d.matches },
     words: { ...d.words },
     prompt: { avgWords: prompts ? d.prompts.words / prompts : 0, longest: d.prompts.longest },
     archetype: { id: "vibe", title: "", line: "" },

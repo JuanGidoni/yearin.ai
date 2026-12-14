@@ -4,6 +4,17 @@ import { ACHIEVEMENTS } from "./archetypes.ts";
 import { LANGUAGES, PUBLIC_AGENTS as agents, TOOL_FAMILIES } from "./known.ts";
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+// A random 256-bit edit key commits to one UUID. Knowing a link never grants
+// write access, even after deletion, and the server needs no list of retired links.
+export async function recapId(key: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("yearin.ai/recap/" + key));
+  const bytes = new Uint8Array(digest, 0, 16);
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 const titles = new Map(ACHIEVEMENTS);
 titles.set("weekend", "Weekend Warrior");
 const count = (n: unknown, max = 1e14) => typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(0, Math.round(n))) : 0;
@@ -47,5 +58,26 @@ export function publicStats(input: unknown): Stats | null {
     longestSession: null, busiestDay: null, avgSessionMin: 0, favoritePrompt: null,
     models: [], projects: [], commands: [], slash: [], notes: [], prompt: { avgWords: 0, longest: 0 },
     words: { please: 0, thanks: 0, sorry: 0, swears: 0, absolutelyRight: 0, interrupts: 0, fix: 0, continue: 0, ultrathink: 0, why: 0 },
+  };
+}
+
+// Keep the wire and database representation smaller than the player model.
+// Rebuild labels and empty private fields only when rendering a page.
+export function publicSnapshot(input: unknown) {
+  const s = publicStats(input);
+  if (!s) return null;
+  const t = s.totals;
+  return {
+    year: s.year,
+    archetype: { id: s.archetype.id },
+    totals: {
+      tokens: t.tokens, prompts: t.prompts, sessions: t.sessions, activeDays: t.activeDays,
+      activeHours: t.activeHours, linesAdded: t.linesAdded, linesRemoved: t.linesRemoved,
+      input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, toolCalls: t.toolCalls,
+    },
+    streak: { longest: s.streak.longest },
+    agents: s.agents.map(({ id, tokens, sessions, prompts }) => ({ id, tokens, sessions, prompts })),
+    days: s.days.map(({ date, tokens, prompts }) => ({ date, tokens, prompts })),
+    hours: s.hours, weekdays: s.weekdays, languages: s.languages, tools: s.tools,
   };
 }

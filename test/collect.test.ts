@@ -157,17 +157,19 @@ beforeAll(async () => {
 });
 
 test("yearin.ai keeps the previous install id for --forget but asks again before sharing", async () => {
-  const { prefs, savePrefs } = await import("../src/cli/share.ts");
+  const { API, prefs, savePrefs } = await import("../src/cli/share.ts");
   const previous = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = join(HOME, ".config");
   try {
     expect(prefs()).toEqual({});
     put(".config/vibed/prefs.json", { id: "original", share: true });
-    expect(prefs()).toEqual({ id: "original", share: false });
+    expect(prefs()).toEqual({ id: "original" });
     put(".config/vibeyear/prefs.json", { id: "recent", share: true });
-    expect(prefs()).toEqual({ id: "recent", share: false });
-    savePrefs({ id: "recent", share: true });
-    expect(prefs()).toEqual({ id: "recent", share: true });
+    expect(prefs()).toEqual({ id: "recent" });
+    put(".config/yearin.ai/prefs.json", { id: "recent", share: true, origin: "https://different.test" });
+    expect(prefs()).toEqual({ id: "recent" });
+    savePrefs({ id: "recent" });
+    expect(prefs()).toEqual({ id: "recent", origin: API });
   } finally {
     if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = previous;
@@ -231,4 +233,22 @@ test("stats: words, hours, projects and archetype", () => {
   expect(stats.totals.linesAdded).toBeGreaterThan(0);
   // nothing from 2025 leaks in
   expect(stats.days.every((d: any) => d.date.startsWith("2026"))).toBe(true);
+});
+
+test("Claude's proportional cache estimates stay publishable and preserve the daily total", async () => {
+  const { claude } = await import("../src/cli/providers/claude.ts");
+  const { Collector, emptyData, totalTokens } = await import("../src/cli/collector.ts");
+  const { buildStats } = await import("../src/cli/stats.ts");
+  const { publicSnapshot } = await import("../src/shared/recap.ts");
+  put(".claude/stats-cache.json", {
+    dailyModelTokens: [{ date: "2026-01-11", tokensByModel: { model: 24001 } }],
+    modelUsage: { model: { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 9, cacheCreationInputTokens: 5 } },
+  });
+  const c = new Collector(ms("2026-01-01"), ms("2027-01-01"));
+  await claude.post!(c, emptyData());
+  const d = c.finish();
+  expect(Object.values(d.agents.claude.usage).every(Number.isSafeInteger)).toBe(true);
+  expect(totalTokens(d.agents.claude.usage)).toBe(24001);
+  const snapshot = publicSnapshot(buildStats(d, 2026, { claude: "Claude Code" }, 0));
+  expect(snapshot?.totals.tokens).toBe(24001);
 });

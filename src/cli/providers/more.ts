@@ -66,10 +66,11 @@ export const copilot: Provider = {
 };
 
 // ─── Pi coding agent (and OpenClaw-style transcripts) ────────────────────────────────
-const piLike = (id: string, name: string, roots: string[]): Provider => ({
+// folders are functions so they resolve home() when collecting, not when this module loads
+const piLike = (id: string, name: string, roots: () => string[]): Provider => ({
   id,
   name,
-  discover: (from) => files(id, roots, (n) => n.endsWith(".jsonl"), from, 4),
+  discover: (from) => files(id, roots(), (n) => n.endsWith(".jsonl"), from, 4),
   parse(file, c) {
     let session = basename(file, ".jsonl");
     let project = "";
@@ -103,8 +104,8 @@ const piLike = (id: string, name: string, roots: string[]): Provider => ({
     });
   },
 });
-export const pi = piLike("pi", "Pi", [home(".pi", "agent", "sessions")]);
-export const openclaw = piLike("openclaw", "OpenClaw", [home(".openclaw"), home(".clawdbot"), home(".moltbot")]);
+export const pi = piLike("pi", "Pi", () => [home(".pi", "agent", "sessions")]);
+export const openclaw = piLike("openclaw", "OpenClaw", () => [home(".openclaw"), home(".clawdbot"), home(".moltbot")]);
 
 // ─── Gemini CLI & Qwen Code (chat recordings) ────────────────────────────────────────
 function geminiMessage(agent: string, c: Collector, m: any, session: string, project: string) {
@@ -320,10 +321,10 @@ const editorStorage = (ext: string) => {
     process.platform === "darwin" ? home("Library", "Application Support") : process.platform === "win32" ? process.env.APPDATA || home("AppData", "Roaming") : process.env.XDG_CONFIG_HOME || home(".config");
   return EDITORS.map((e) => join(base, e, "User", "globalStorage", ext, "tasks"));
 };
-const clineLike = (id: string, name: string, ext: string, extra: string[] = []): Provider => ({
+const clineLike = (id: string, name: string, ext: string, extra: () => string[] = () => []): Provider => ({
   id,
   name,
-  discover: (from) => files(id, [...editorStorage(ext), ...extra], (n) => n === "ui_messages.json", from, 2),
+  discover: (from) => files(id, [...editorStorage(ext), ...extra()], (n) => n === "ui_messages.json", from, 2),
   parse(file, c) {
     const msgs = readJSON(file);
     if (!Array.isArray(msgs)) return;
@@ -351,7 +352,7 @@ const clineLike = (id: string, name: string, ext: string, extra: string[] = []):
     }
   },
 });
-export const cline = clineLike("cline", "Cline", "saoudrizwan.claude-dev", [home(".cline", "data", "tasks")]);
+export const cline = clineLike("cline", "Cline", "saoudrizwan.claude-dev", () => [home(".cline", "data", "tasks")]);
 export const roo = clineLike("roo", "Roo Code", "rooveterinaryinc.roo-cline");
 export const kiloExt = clineLike("kilo-ext", "Kilo Code", "kilocode.kilo-code");
 

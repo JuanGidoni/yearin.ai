@@ -20,6 +20,7 @@ Requires Node.js 24+. Works with Claude Code, Codex, Grok Build (Cursor), Copilo
 
 - Everything is read and rendered on your machine. Prompts, code, commands, file names and projects never leave it.
 - Nothing is sent unless you say yes: [rankings](https://yearin.ai/rankings) get rounded totals and habits, agents, title and country; a public recap (`yearin.ai/r/<uuid>`) shows your video, totals, activity, agents, tools and languages.
+- Choosing **Yes, rank me** and then **Publish** links your public recap to the world rankings.
 - Don't share the local URL or `~/.config/yearin.ai/`: they hold the keys to your preview, ranking and recap.
 
 ## Options

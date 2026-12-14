@@ -107,7 +107,7 @@ for (const dir of ["src/web", "src/video", "src/shared"]) {
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
-const noStore = { "cache-control": "no-store" };
+const noStore = { "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" };
 
 Bun.serve({
   port,
@@ -115,6 +115,10 @@ Bun.serve({
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    const host = req.headers.get("host");
+    if ((host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) ||
+        (req.headers.has("origin") && req.headers.get("origin") !== "http://" + host) ||
+        ["cross-site", "same-site"].includes(req.headers.get("sec-fetch-site") ?? "")) return new Response(null, { status: 403 });
     if (url.pathname === "/__reload") {
       let ctrl: ReadableStreamDefaultController<string>;
       return new Response(
@@ -133,7 +137,8 @@ Bun.serve({
     }
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/stats.json") {
       const name = url.searchParams.get("data") || fallback;
-      if (!DATA[name]) return new Response(`unknown ?data=${name}; use ${Object.keys(DATA).join(", ")}`, { status: 400 });
+      if (values.demo && name === "mine") return new Response("Restart without --demo to read local history.", { status: 403 });
+      if (!Object.hasOwn(DATA, name)) return new Response(`unknown ?data=${name}; use ${Object.keys(DATA).join(", ")}`, { status: 400 });
       let json: string;
       try {
         json = toJSON(await DATA[name]());
@@ -141,7 +146,7 @@ Bun.serve({
         return new Response(`couldn't load "${name}" data: ${e?.message || e}\nTry ?data=demo`, { status: 500 });
       }
       if (url.pathname === "/stats.json") return new Response(json, { headers: { "content-type": TYPES[".json"], ...noStore } });
-      const html = readFileSync(join(out, "index.html"), "utf8").replace("<!--YEARIN_AI-->", () => `<script>window.__YEARIN_AI__=${json}</script>`);
+      const html = readFileSync(join(out, "index.html"), "utf8").replace("<!--YEARIN_AI-->", () => `<script type="application/json" id="local-stats">${json}</script>`);
       return new Response(html, { headers: { "content-type": TYPES[".html"], ...noStore } });
     }
     let decoded: string;

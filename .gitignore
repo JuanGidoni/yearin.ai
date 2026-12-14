@@ -4,6 +4,7 @@ node_modules
 # build output (bun run build / build:site)
 dist
 site/dist
+release
 *.tgz
 
 # secrets and local config

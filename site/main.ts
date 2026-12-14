@@ -1,4 +1,6 @@
 // Landing page: copy button right away; hero tiles after first paint; below-the-fold sections load as you approach them.
+import { DEFAULT_TRACK, type TrackId } from "../src/video/tracks.ts";
+
 const copy = document.getElementById("copy") as HTMLButtonElement;
 const cmd = document.getElementById("cmd")!;
 const command = document.getElementById("cmd-text")!;
@@ -54,7 +56,8 @@ const start = async () => {
   const [{ Player }, { loadAssets }, { demoStats }] = await Promise.all([import("../src/video/player.ts"), import("../src/video/render.ts"), import("./demo.ts")]);
   const stats = demoStats();
   await loadAssets(stats, "");
-  const player = new Player(canvas, stats, { showCost: true, showProject: false, music: "pixel" });
+  const track = document.querySelector<HTMLInputElement>('input[name="track"]:checked');
+  const player = new Player(canvas, stats, { showCost: true, showProject: false, music: (track?.value as TrackId) || DEFAULT_TRACK });
   player.loop = true;
   player.setMuted(true);
   const watch = document.getElementById("watch")!;
@@ -109,22 +112,37 @@ const start = async () => {
     const sc = scenes[i];
     items[i]?.style.setProperty("--p", Math.min(1, (t - sc.start) / (sc.end - sc.start)).toFixed(3));
   };
-  player.draw();
+  player.onTick(player.pos, player.tl.duration);
 
   // soundtrack, live
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="track"]'))
     r.addEventListener("change", () => {
-      player.opts.music = r.value as "pixel" | "neon" | "none";
+      player.opts.music = r.value as TrackId;
       player.rebuild();
       if (r.value !== "none") setSound(true);
     });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) return;
   // play only while visible
-  new IntersectionObserver(([e]) => (e.isIntersecting ? player.play() : player.pause()), { threshold: 0.4 }).observe(canvas);
+  let visible = false;
+  let resume = true;
+  const sync = () => {
+    if (visible && !document.hidden) {
+      if (resume) player.play();
+    } else if (player.playing) {
+      resume = true;
+      player.pause();
+    }
+  };
+  player.onState = playing => { if (visible && !document.hidden) resume = playing; };
+  document.addEventListener("visibilitychange", sync);
+  new IntersectionObserver(([e]) => {
+    visible = e.intersectionRatio >= 0.4;
+    sync();
+  }, { threshold: 0.4 }).observe(canvas);
 };
 // hydrate below-the-fold sections as the user approaches them so initial load only pays for the hero
-const whenNear = (el: Element | null, fn: () => void) => {
+const whenNear = (el: Element | null, fn: () => void, margin = 420) => {
   if (!el) return;
   let ran = false;
   const go = () => {
@@ -133,16 +151,14 @@ const whenNear = (el: Element | null, fn: () => void) => {
     io.disconnect();
     fn();
   };
-  const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && go(), { rootMargin: "420px 0px" });
+  const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && go(), { rootMargin: margin + "px 0px" });
   io.observe(el);
 };
 const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 120));
 idle(() => {
   import("./tiles.ts").then(({ startTiles }) => startTiles());
 });
-whenNear(document.getElementById("watch"), () => {
-  start();
-});
+whenNear(canvas, start, 120);
 whenNear(document.querySelector(".band"), async () => {
   import("./reads.ts").then(({ startReads }) => startReads());
   const { agentMark, markHTML } = await import("../src/shared/logos.ts");

@@ -1,6 +1,6 @@
 {
   "name": "yearin.ai",
-  "version": "2026.0.0",
+  "version": "2026.1.0",
   "description": "Your year in AI. Discover how AI shaped your 2026. Turn local coding agent history into stats and a vertical video to share.",
   "keywords": [
     "ai",
@@ -43,16 +43,20 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "build:site": "bun scripts/build.ts site",
+    "build:bin": "bun scripts/build.ts bin",
     "dev:site": "bun scripts/dev-site.ts",
     "dev:web": "bun scripts/dev-web.ts",
     "deploy": "bun scripts/build.ts site && cf deploy",
     "start": "bun scripts/build.ts pkg && node dist/cli.js",
     "prices": "bun scripts/prices.ts",
     "logos": "bun scripts/logos.ts",
-    "test": "bun test",
+    "test": "bun test --parallel --parallel-delay=0",
     "typecheck": "bunx tsc --noEmit -p .",
-    "prepublishOnly": "bun run build && bun test",
+    "prepublishOnly": "bun run build && bun run test",
     "pack:check": "bun run build && npm pack --dry-run"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@lobehub/icons-static-svg": "^1.106.0",

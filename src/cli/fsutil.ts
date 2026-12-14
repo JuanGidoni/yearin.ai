@@ -3,9 +3,11 @@ import { dirname, join } from "node:path";
 import { eachLine } from "./lines.ts";
 import { homedir } from "node:os";
 
-// YEARIN_AI_HOME points yearin.ai at another home folder (tests, or reading a backup of another machine)
-export const HOME = process.env.YEARIN_AI_HOME || homedir();
-export const home = (...p: string[]) => join(HOME, ...p);
+// YEARIN_AI_HOME points yearin.ai at another home folder (tests, or reading a backup of another machine).
+// Read on every call, not at import: a test that sets it after another file loaded this module must not
+// end up reading the real home.
+export const homeDir = () => process.env.YEARIN_AI_HOME || homedir();
+export const home = (...p: string[]) => join(homeDir(), ...p);
 export const exists = (p: string) => {
   try {
     return existsSync(p);
@@ -39,7 +41,7 @@ export function walk(root: string, test: (name: string, path: string) => boolean
       } else if ((e.isFile() || e.isSymbolicLink()) && test(e.name, p)) {
         try {
           const s = statSync(p);
-          if (s.mtimeMs >= since) out.push({ path: p, size: s.size, mtime: s.mtimeMs });
+          if (s.isFile() && s.mtimeMs >= since) out.push({ path: p, size: s.size, mtime: s.mtimeMs });
         } catch {}
       }
     }
@@ -58,13 +60,14 @@ export const readJSON = (p: string): any => {
 
 /** Atomically writes JSON to `file` with owner-only permissions, cleaning up on failure. */
 export function writeAtomicJSON(file: string, data: unknown, pretty = false): boolean {
-  const tmp = `${file}.${process.pid}.${Date.now()}`;
+  const tmp = `${file}.${crypto.randomUUID()}`;
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(tmp, pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data), { mode: 0o600 });
+    writeFileSync(tmp, pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data), { flag: "wx", mode: 0o600 });
     renameSync(tmp, file);
     return true;
-  } catch {
+  } catch (e: any) {
+    if (e.code === "EEXIST") return false;
     try {
       unlinkSync(tmp);
     } catch {}

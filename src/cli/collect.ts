@@ -103,11 +103,11 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
     if (hit) merge(data, hit);
     else tasks.push(t);
   }
-  const meta = new Map(tasks.map((t) => [t.path, t]));
+  const meta = cache && new Map(tasks.map((t) => [t.path, t]));
   const take = (results: [string, Data][]) => {
     for (const [path, d] of results) {
       merge(data, d);
-      const t = meta.get(path);
+      const t = meta?.get(path);
       if (t && cache) cache.set(path, t.size, t.mtime, d);
     }
   };
@@ -127,7 +127,9 @@ export async function collect(from: number, to: number, workerURL: URL | null, c
   };
   opts.onProgress?.(0, bytes);
   const cores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
-  const max = Number(process.env.YEARIN_AI_WORKERS) || 8;
+  // Worker startup and copying results dominate small inputs. Scale with uncached bytes.
+  const limit = Number(process.env.YEARIN_AI_WORKERS);
+  const max = Number.isSafeInteger(limit) && limit > 0 ? limit : Math.min(8, Math.ceil(bytes / 48e6));
   const n = workerURL && bytes > 48e6 ? Math.max(1, Math.min(cores - 1, max, groups.size)) : 0;
 
   const jobs: Promise<void>[] = [];

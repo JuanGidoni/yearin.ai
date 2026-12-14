@@ -159,12 +159,17 @@ export const claude: Provider = {
           const m = usage[model];
           const sum = m ? (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cacheReadInputTokens || 0) + (m.cacheCreationInputTokens || 0) : 0;
           if (!sum) return { ...emptyUsage(), input: total };
+          // Round cumulative boundaries so the four buckets always add up to
+          // the original daily total, including very small samples.
           const f = total / sum;
+          const input = Math.round((m.inputTokens || 0) * f);
+          const fresh = Math.round(((m.inputTokens || 0) + (m.outputTokens || 0)) * f);
+          const read = Math.round((sum - (m.cacheCreationInputTokens || 0)) * f);
           return {
-            input: (m.inputTokens || 0) * f,
-            output: (m.outputTokens || 0) * f,
-            cacheRead: (m.cacheReadInputTokens || 0) * f,
-            cacheWrite: (m.cacheCreationInputTokens || 0) * f,
+            input,
+            output: fresh - input,
+            cacheRead: read - fresh,
+            cacheWrite: total - read,
             reasoning: 0,
           };
         };

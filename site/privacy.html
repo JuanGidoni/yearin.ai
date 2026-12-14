@@ -27,85 +27,68 @@
     <main class="doc">
       <p class="eyebrow px">Privacy</p>
       <h1 class="px">Your year stays yours.</h1>
-      <p class="lead">yearin.ai reads your agents' history on your computer and never uploads it. You can compare anonymous totals and separately choose to publish a recap. Both are optional.</p>
+      <p class="lead">yearin.ai reads your agents' history on your computer and never uploads it. You can compare rounded totals and separately choose to publish a recap. Both are optional.</p>
 
       <div class="tldr">
         <div><b class="px">On your machine</b><span>Prompts, code, file names, projects and the full version of your recap.</span></div>
-        <div><b class="px">Shared if you say yes</b><span>Anonymous rankings or a public page anyone with the link can view.</span></div>
+        <div><b class="px">Shared if you say yes</b><span>Rankings by country or a public page anyone with the link can view.</span></div>
         <div><b class="px">Your call, always</b><span><code>--no-share</code> never sends. <code>--forget</code> removes your ranking. <code>--unpublish</code> removes your page.</span></div>
       </div>
 
       <section>
         <h2>1. What happens on your computer</h2>
-        <p><code>npx yearin.ai</code> reads the log files and databases your AI coding agents already keep on disk (for example <code>~/.claude/projects</code>, <code>~/.codex/sessions</code> or OpenCode's database), computes your stats on your machine and serves your page on <code>localhost</code>. Your browser draws and encodes the video. None of this involves a server.</p>
+        <p><code>npx yearin.ai</code> reads the log files and databases your AI coding agents already keep on disk (for example <code>~/.claude/projects</code>, <code>~/.codex/sessions</code> or OpenCode's database), computes your stats on your machine and serves your page on <code>localhost</code>. Your browser draws and encodes the video. Keep the local URL private. The CLI exits after setup. A local helper serves the full stats to anyone on your computer with the key and closes after an hour of inactivity.</p>
         <p>yearin.ai stores these files locally.</p>
         <ul>
           <li><code>~/.cache/yearin.ai/&lt;year&gt;.json</code>: a cache of per-file counts so the next run is faster. It includes your most repeated short prompts (like "commit + push") because the page shows your catchphrase. Delete it any time, or use <code>--no-cache</code>.</li>
-          <li><code>~/.config/yearin.ai/prefs.json</code>: your answer to the sharing question, a random install id (only if you share) and the last result, so the same numbers aren't sent twice.</li>
+          <li><code>~/.config/yearin.ai/prefs.json</code>: your random ranking key. Keep this file private so you can update or delete your entry.</li>
         </ul>
       </section>
 
       <section>
-        <h2>2. Anonymous comparison</h2>
-        <p>Before reading anything, yearin.ai asks which agents to include and whether to compare your year with everyone. The answer is preselected as yes, both answers are one key away, and pressing <kbd>d</kbd> lists every field before you decide. yearin.ai remembers what you chose and uses it as the default next time.</p>
+        <h2>2. Two separate choices</h2>
+        <p>After the local summary, the CLI asks about rankings and a public recap separately. “Yes, rank me” and “Publish” are highlighted. Press <kbd>d</kbd> for details, use the arrows to change the selection and press <kbd>Enter</kbd> to confirm each choice.</p>
         <ul>
-          <li><code>npx yearin.ai --no-share</code>: nothing is ever sent.</li>
-          <li><code>npx yearin.ai --share</code>: share without being asked.</li>
-          <li>Non-interactive runs never publish a page unless you pass <code>--publish</code>.</li>
+          <li><code>--no-share</code> keeps everything local.</li>
+          <li><code>--share</code> joins the rankings and <code>--publish</code> creates or updates the public page. Each flag confirms only that action.</li>
+          <li>With <code>--yes</code>, <code>--json</code> or no interactive terminal, sharing requires the corresponding explicit flag.</li>
         </ul>
       </section>
 
       <section>
-        <h2>3. Exactly what is sent if you say yes</h2>
-        <p>One HTTPS request to <code>/api/v1/share</code> on this site. The payload is built in <a href="%REPO_URL%/blob/main/src/cli/share.ts" rel="noopener">src/cli/share.ts</a>, and nothing outside it leaves your machine:</p>
-        <div class="table">
-          <table>
-            <thead><tr><th>Field</th><th>Example</th><th>Why</th></tr></thead>
-            <tbody>
-              <tr><td>Tokens, cost, prompts, sessions, lines, active hours</td><td>23,100,000,000 · $9,250</td><td>Rankings. Rounded to 3 significant digits so a screenshot of your card can't be matched to your entry.</td></tr>
-              <tr><td>Active days, longest streak, peak hour, average session</td><td>157 · 34 · 12 · 17 min</td><td>Rankings and global charts.</td></tr>
-              <tr><td>Agents and models, with token counts</td><td>claude-code · claude-opus-5-5</td><td>Which tools people use. Only well-known public names; anything else is sent as "other".</td></tr>
-              <tr><td>Top tools and languages, as percentages</td><td>Shell 60% · TypeScript 40%</td><td>Global charts. Only tool families (Shell, Edit…) and known languages.</td></tr>
-              <tr><td>Hour, weekday and month mix, as percentages</td><td>[0, 1, 0, …]</td><td>"When does the world code" charts.</td></tr>
-              <tr><td>Your title, yearin.ai version, year</td><td>The Token Whale · 2026.0.0</td><td>Title stats and compatibility.</td></tr>
-              <tr><td>Two one-way hashes</td><td>9f2c… (64 hex)</td><td>To update your entry instead of adding a new one. See below.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p><b>Never sent:</b> prompts or any text you typed, code, shell commands, slash commands, file, folder or project names, paths, your username, machine or account identifiers, your agents' account ids.</p>
-      </section>
-
-      <section>
-        <h2>4. How you're recognized without being known</h2>
-        <p>Sharing twice shouldn't count you twice, so the request carries two hashes, computed on your computer:</p>
+        <h2>3. What goes into rankings</h2>
+        <p>The <a href="%REPO_URL%/blob/main/src/cli/share.ts" rel="noopener">CLI</a> sends these fields to <code>/api/v1/share</code> over HTTPS.</p>
         <ul>
-          <li><b>Install id</b>: a random UUID created the first time you share, kept only in <code>prefs.json</code>. It isn't derived from your machine, account or network. What's sent is its SHA-256 hash.</li>
-          <li><b>History anchor</b>: the SHA-256 of your first active days of the year that are more than 45 days old (date and number of prompts). That history can no longer change, so if you delete <code>prefs.json</code> your next share still updates the same entry.</li>
+          <li>The year, active days, longest streak and your recap title.</li>
+          <li>Tokens, estimated API value, prompt count, lines added and output tokens per prompt and token counts for up to twenty supported agents. Large totals are rounded to three significant digits.</li>
+          <li>Your longest active session in minutes. With at least 100 prompts and 7 active days, rounded rates for prompts at night, early in the morning and on weekends, interruptions, swearing, thanks or please, apologies and short go-aheads. Word matches are local estimates and vary by language.</li>
+          <li>A one-way hash of a random local key, used to update or remove your entry.</li>
         </ul>
-        <p>On the server both hashes are hashed again with a secret key before they're stored. Even with a copy of the database, nobody can check whether a given install id or history belongs to an entry.</p>
+        <p>Prompt text, code, commands, names of files or projects, model names, session IDs, exact activity times, tools and languages stay out of the rankings.</p>
       </section>
 
       <section>
-        <h2>5. Where it goes and what is stored</h2>
-        <p>The API is a Cloudflare Worker and the numbers live in a Cloudflare D1 (SQLite) database, both run by yearin.ai on Cloudflare's network. The code is in <a href="%REPO_URL%/tree/main/worker" rel="noopener">worker/</a>.</p>
-        <ul>
-          <li><b>Stored:</b> one row per person and year with the fields above, the re-keyed hashes, the day of the last update (not the time), and your country as two letters (for example <code>ES</code>). Cloudflare derives the country from the connection; yearin.ai never sees or stores your IP.</li>
-          <li><b>Not stored:</b> IP address, user agent, exact time, anything not listed above. Request logs are turned off. Your IP is only used, hashed and in memory, to rate-limit requests, and is then discarded.</li>
-          <li><b>Not served:</b> no endpoint returns an individual ranking entry. You get your own percentiles back, and <code>/api/v1/global</code> returns totals only.</li>
-          <li><b>Not sent twice:</b> if your numbers haven't changed, yearin.ai doesn't send them again for 12 hours and reuses your last rank. A new run with new numbers updates your entry.</li>
-        </ul>
+        <h2>4. Your country</h2>
+        <p>Cloudflare supplies the country of the incoming connection. A VPN can change this. For rankings we keep only a two-letter code such as <code>ES</code> when available. No GPS, city, IP address or user agent is stored in the database. The Worker uses a keyed hash of the IP for rate limiting.</p>
+      </section>
+
+      <section>
+        <h2>5. Storage and deletion</h2>
+        <p>The <a href="%REPO_URL%/tree/main/worker" rel="noopener">Worker</a> applies a secret key and the year to the ranking hash before storing it in Cloudflare D1. A repeat submission updates that installation’s entry for the year. Joining again clears any previous link to your public recap.</p>
+        <p>Keep <code>prefs.json</code> to update or remove your ranking. We cannot recover your key from your activity history. A distinctive combination of totals may still be recognizable to someone who knows your numbers.</p>
       </section>
 
       <section>
         <h2>6. Rankings</h2>
-        <p>Your rank is the share of people below you, rounded. Worldwide ranks appear once 30 people have shared for the year; until then you're told how many have joined. A country only gets its own ranking, and only appears in global numbers, once 30 people from it have shared, so nobody in a small group can be singled out.</p>
+        <p>The <a href="/rankings">rankings</a> show up to 20 top scores per category, worldwide and by country. Each group needs at least 30 participants. Equal scores share a place, and the top percentage uses the middle of the tie. Rates need 100 prompts and 7 active days. Minimalists also need one million tokens. A distinctive score may be recognizable across boards.</p>
       </section>
 
       <section>
         <h2>7. Publish a recap</h2>
-        <p>After your stats are ready, choose Publish or use <code>--publish</code> to create a public link. The default is Skip, even if you join the rankings. Skipping leaves earlier publications unchanged. Anyone with the link can view or download the public video. The link uses a random UUID and needs no account.</p>
+        <p>After your stats are ready, choose Publish or use <code>--publish</code> to create a public link. Publish is preselected and requires confirmation. Skipping leaves earlier publications unchanged. Anyone with the link can view or download the public video. The link uses a random UUID and needs no account.</p>
         <p>We store your title, token counts, prompt counts, sessions, active time, streak, lines of code, agent totals, tool categories, languages and activity by date, hour and weekday in a separate Cloudflare D1 table. The preview image includes your title, token count, prompts, active days and activity calendar. Your activity patterns may be recognizable.</p>
-        <p>We leave out prompt text, projects, commands, model names, costs, location and ranking data. Each visitor’s browser renders the video from the published numbers. Your local video file stays on your device.</p>
+        <p>If you joined the rankings, choosing <strong>Publish</strong> links your recap to the world rankings and shows your highlights on the page, in the video and in the preview image. Country, cost and habit boards never include links. When using <code>--publish</code> to skip the prompt, add <code>--share --link-ranking</code> to link your recap. Ranking again or republishing without linking removes the association.</p>
+        <p>We leave out prompt text, projects, commands, model names, costs, location and habits from the rankings. Each visitor’s browser renders the video from the published numbers. Your local video file stays on your device.</p>
         <p>Keep the edit key in <code>~/.config/yearin.ai/recap-&lt;year&gt;-&lt;site hash&gt;.json</code> private. The server stores its hash. You need that file to update or delete your page. Publishing again from the same installation for the same year updates the link.</p>
       </section>
 
@@ -113,9 +96,9 @@
         <h2>8. Change your mind</h2>
         <ul>
           <li><code>npx yearin.ai --unpublish -y 2026</code> removes the page and image for 2026. Other sites may keep copies of previews or downloads.</li>
-          <li><code>npx yearin.ai --forget</code> deletes your ranking entry for the year (found by your install id, or by your history if you lost it) and turns sharing off on that machine.</li>
-          <li><code>npx yearin.ai --no-share</code> keeps sharing off for that run; answering "No thanks" makes it the default.</li>
-          <li>Entries are kept to build each year's rankings. Nothing in them points back to you.</li>
+          <li><code>npx yearin.ai --forget</code> uses your local ranking key to delete the entry and its agent totals for that year.</li>
+          <li><code>npx yearin.ai --no-share</code> skips both uploads for this run.</li>
+          <li>Ranking entries and public pages are retained until removed independently.</li>
         </ul>
       </section>
 

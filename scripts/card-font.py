@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parent.parent
 font = TTFont(root / 'src/web/fonts/GeistPixel-Square.woff2')
 glyphs = font.getGlyphSet()
 atlas = {}
-for char in ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,-':
+for char in ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,-%':
     glyph = glyphs[font.getBestCmap()[ord(char)]]
     width = round(glyph.width / 38)
     rows = []

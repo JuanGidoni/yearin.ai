@@ -1,22 +1,22 @@
+import { METRICS, best, percentile, rarity } from "../shared/rankings.ts";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { parseArgs } from "node:util";
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, writeFileSync } from "node:fs";
-import { join, extname, normalize, sep } from "node:path";
+import { existsSync } from "node:fs";
 import { release } from "node:os";
-import { fileURLToPath } from "node:url";
 import { collect, discover, parseFiles, AGENT_NAMES } from "./collect.ts";
+import { writeAtomicJSON } from "./fsutil.ts";
 import { FileCache } from "./cache.ts";
 import { publishRecap } from "./publish.ts";
 import { buildStats } from "./stats.ts";
-import { API, compare, forget, ids, installId, payload, prefs, savePrefs } from "./share.ts";
-import { bold, checklist, confirm, cyan, dim, gray, interactive, lime, loader, logo, pink, tty } from "./ui.ts";
+import { API, compare, forget, installId, rankingId, payload, prefs, savePrefs } from "./share.ts";
+import { bold, checklist, confirm, cyan, dim, gray, interactive, lime, logo, pink, progress, stage } from "./ui.ts";
 import { compact, countryName, money, int, hour12, duration, topPctNum as top } from "../shared/format.ts";
 import type { Stats } from "../shared/types.ts";
 
-declare const YEARIN_AI_VERSION: string;
+declare const YEARIN_AI_VERSION: string, YEARIN_AI_BIN: boolean;
 const VERSION = typeof YEARIN_AI_VERSION === "string" ? YEARIN_AI_VERSION : "dev";
+/** a standalone executable (src/cli/bin.ts): the same binary is also the preview server */
+const BIN = typeof YEARIN_AI_BIN === "boolean" && YEARIN_AI_BIN;
 
 async function main() {
   const { values } = parseArgs({
@@ -25,6 +25,7 @@ async function main() {
       port: { type: "string", short: "p" },
       "no-open": { type: "boolean" },
       "no-cache": { type: "boolean" },
+      "link-ranking": { type: "boolean" },
       share: { type: "boolean" },
       "no-share": { type: "boolean" },
       publish: { type: "boolean" },
@@ -44,10 +45,11 @@ async function main() {
     console.log(`
 ${logo()}
 
-  ${bold("npx yearin.ai")}        Your year in AI.
+  ${bold(BIN ? "yearin.ai    " : "npx yearin.ai")}        Your year in AI.
   ${gray("--year, -y <yyyy>")}    another year (default: this one)
-  ${gray("--yes")}                skip the questions (all agents, last sharing choice)
-  ${gray("--share / --no-share")} compare anonymously with everyone, or don't (asked otherwise)
+  ${gray("--yes")}                skip questions, use all agents and stay local unless opted in
+  ${gray("--share / --no-share")} share anonymous scores and habits or keep them local
+  ${gray("--link-ranking")}       list the recap on world boards with --share --publish
   ${gray("--publish")}            publish or update a public recap and get its URL
   ${gray("--no-publish")}         skip the public link question
   ${gray("--unpublish")}          remove the public recap for this year
@@ -60,7 +62,7 @@ ${logo()}
 
   Public links include activity by day, hour and weekday, totals, title,
   agents, languages and tool categories. Prompts, code and paths stay local.
-  --no-share keeps everything local. --yes never opts into publication.
+  --no-share keeps everything local. --yes alone also stays local.
 `);
     return;
   }
@@ -71,6 +73,12 @@ ${logo()}
   if (!Number.isInteger(year) || year < 2020 || year > 2100) {
     console.error(`yearin.ai: invalid --year "${values.year}"`);
     process.exit(1);
+  }
+  if (values["link-ranking"] && (!values.share || values["no-share"] || values.unpublish || values.forget))
+    throw new Error("--link-ranking requires --share.");
+  if (values["link-ranking"] && !values.publish) throw new Error("--link-ranking requires --publish.");
+  if (values["no-share"] && (values.unpublish || values.forget)) {
+    throw new Error("Run --forget or --unpublish separately from --no-share.");
   }
   if (values.publish && (values["no-share"] || values["no-publish"] || values.unpublish || values.forget)) {
     console.error("Choose --publish separately from --no-share, --no-publish, --unpublish or --forget.");
@@ -91,296 +99,210 @@ ${logo()}
   const quiet = !!values.json;
   const ask = interactive && !quiet && !values.yes;
 
-  // ── --forget: delete the shared entry for this year and turn sharing off
   if (values.forget) {
-    if (!API) return console.log("  Sharing isn't set up in this build: nothing was ever sent.");
-    const p0 = prefs();
-    if (!p0.id) console.log(gray("  No install id on this machine; trying with your history instead."));
-    const r = await collect(from, to, null, null, {});
-    const n = await forget(year, ids(p0.id || "none", year, r.data.sessions));
-    savePrefs({ ...p0, share: false, last: undefined });
-    if (n === null) console.log("  Couldn't reach the server. Sharing is off on this machine; try --forget again later.");
-    else console.log(`  ${lime("✓")} ${n ? `Deleted your ${year} entry.` : `Nothing shared for ${year}.`} Sharing is now off on this machine.`);
+    if (!API) return console.log("  Rankings are disabled in this build.");
+    const p = prefs();
+    if (!p.id) return console.log("  Missing local ranking key. Restore prefs.json to remove an existing entry.");
+    const removed = await forget(year, p.id);
+    if (removed === null) throw new Error("Could not confirm removal. Try --forget again later.");
+    savePrefs({ id: p.id });
+    console.log(removed ? `  Removed your ${year} ranking.` : `  No ranking found for ${year}.`);
     return;
   }
 
-  // ── 1. which agents
+  if (!quiet) {
+    console.log(`\n${logo(0.7)}\n  ${dim("Your year in AI")}  ${lime(String(year))}`);
+    stage(1, "Local agents");
+  }
   const found = discover(from);
   if (!found.agents.length) {
     if (quiet) return console.log(JSON.stringify(null));
-    console.log(`\n${logo()}\n\n  ${dim("No AI agent history found for " + year + ".")}\n  ${dim("Supported: " + Object.values(AGENT_NAMES).join(", "))}\n`);
+    console.log(`         No agent history found for ${year}.\n         ${gray(Object.values(AGENT_NAMES).join(", "))}\n`);
     return;
   }
-  if (!quiet) console.log(`\n  ${bold("yearin.ai")} ${lime("■")} ${dim(`Discover how AI shaped your ${year}.`)}\n`);
   let only = new Set(found.agents.map((a) => a.id));
   if (ask && found.agents.length > 1) {
     const picked = await checklist(
-      `Found ${found.agents.length} agents on this machine. Which ones go in your recap?`,
+      "Which agents should we include?",
       found.agents.map((a) => ({ label: a.name, hint: a.bytes ? `${a.files} files · ${size(a.bytes)}` : "database", checked: true })),
     );
     only = new Set(found.agents.filter((_, i) => picked[i]).map((a) => a.id));
   }
-
-  // ── 2. sharing: asked once up front so the rest runs in one go
-  const p = prefs();
-  // random, local only; created once
-  const rawId = installId(p);
-  let share = false;
-  if (API && !quiet) {
-    if (values["no-share"]) share = false;
-    else if (values.share) share = true;
-    else if (ask) {
-      share = await confirm(
-        "See how your year stacks up against everyone?",
-        [
-          `Share ${bold("anonymous totals")} and your card shows your worldwide rank, like ${lime("Top 3% in tokens")}.`,
-          `Only rounded numbers (tokens, cost, prompts, days, streak, agents, models, title) and your country.`,
-          `${bold("Never")} your prompts, code, file or project names. No account, no IP stored.`,
-        ],
-        "Yes, rank me",
-        "No thanks",
-        p.share ?? true,
-        { d: { label: "see every field", show: () => gray(FIELDS) } },
-      );
-      // the random id is only created and kept when sharing
-      savePrefs({ ...p, share, ...(share ? { id: rawId } : {}) });
-    } else share = !!p.share && !!values.yes;
-  } else if (values.share && quiet && !values["no-share"]) share = !!API;
-
-  // ── 3. the work, under the loader
+  if (!quiet) {
+    console.log(`         ${gray([...only].map(id => AGENT_NAMES[id]).join(" · "))}`);
+    stage(2, "Build your recap locally");
+  }
   const selfURL = new URL(import.meta.url);
   const workerURL = selfURL.pathname.endsWith(".ts") && !("Bun" in globalThis) ? null : selfURL;
-  // the cache is keyed by version: a new yearin.ai re-reads everything once
   const cache = values["no-cache"] || VERSION === "dev" ? null : new FileCache(VERSION, from, to);
-  let stats!: Stats;
-  let sessions: Record<string, { start: number }> = {};
-  const names = [...only].map((id) => AGENT_NAMES[id]);
-  const run = async (update: (d: string, p?: number) => void) => {
+  const build = async (update?: (detail: string, p: number) => void) => {
     const r = await collect(from, to, workerURL, cache, {
-      tasks: found.tasks,
-      only,
-      onProgress: (done, total) => total > 0 && update(`${size(done)} of ${size(total)}`, done / total),
+      tasks: found.tasks, only,
+      onProgress: update && ((done, total) => {
+        if (total > 0) update(`${size(done)} / ${size(total)}`, done / total);
+      }),
     });
-    stats = buildStats(r.data, year, AGENT_NAMES, r.info.ms);
-    sessions = r.data.sessions;
-    if (r.info.cached) update(`${int(r.info.cached)} files unchanged since last run`, 1);
-    else update(`${size(r.info.bytes)} in ${(r.info.ms / 1000).toFixed(1)}s`, 1);
+    return buildStats(r.data, year, AGENT_NAMES, r.info.ms);
   };
-
-  if (quiet) {
-    await run(() => {});
-    if (share) {
-      savePrefs({ ...prefs(), id: rawId });
-      stats.global = (await compare(payload(stats, VERSION, ids(rawId, year, sessions)), prefs())) ?? undefined;
-    }
-  } else {
-    await loader(`Building your ${year} from ${names.length === 1 ? names[0] : `${names.length} agents`}`, [
-      { label: `Reading history from ${names.length === 1 ? names[0] : "your agents"}`, run, min: 700 },
-      {
-        label: "Counting tokens, streaks and habits",
-        run: async (u) => u(`${compact(stats.totals.tokens)} tokens · ${int(stats.totals.prompts)} prompts · ${stats.archetype.title}`),
-        min: 450,
-      },
-      ...(share
-        ? [
-            {
-              label: "Comparing your year with everyone",
-              run: async (u: (d: string) => void) => {
-                savePrefs({ ...prefs(), id: rawId });
-                const g = await compare(payload(stats, VERSION, ids(rawId, year, sessions)), prefs());
-                if (g) {
-                  stats.global = g;
-                  u(g.early || g.tokens === undefined ? `you're one of the first ${int(g.total)} people to share` : `top ${top(g.tokens)} in tokens · ${int(g.total)} people so far`);
-                } else u("couldn't reach the server, skipped");
-              },
-              min: 500,
-            },
-          ]
-        : []),
-    ]);
-  }
+  const stats = quiet ? await build() : await progress("Reading history…", build);
   const partial = only.size < found.agents.length;
   if (!quiet) printSummary(stats);
-  const publish = values.publish || (ask && API && stats.agents.length && !values["no-share"] && !values["no-publish"] && await confirm(
-    `Publish your ${year} recap on ${new URL(API).host}?`,
-    [
-      "Anyone with the link can see your video and stats, including daily activity,",
-      "hourly and weekday patterns, totals, title, agents, languages and tools.",
-      "Prompts, code, project names, costs and location stay off this page.",
-      "Skip leaves any previously published page unchanged.",
-      `Publishing again updates the same link. Remove it with --unpublish -y ${year}.`,
+
+  // Both choices are independent. Merely highlighting a choice never starts a request.
+  const available = !!API && !!stats.agents.length && !values["no-share"];
+  const host = API && new URL(API).host;
+  const rank = available && year >= 2024 && year <= now.getUTCFullYear() + 1;
+  const askRank = rank && ask && !values.share;
+  if (!quiet) stage(3, askRank ? `Join the rankings on ${host}?` : "Rankings");
+  let credential: string | undefined;
+  const share = rank && (values.share || (askRank && await confirm(
+    "World + country · Public scores and habits. No prompt text.",
+    "Yes, rank me", "No thanks", [
+      "Rounded tokens, API value, prompts and lines. Days and streak.",
+      "Agent tokens, output per prompt, title, year and ID hash.",
+      "Top scores are public. Rejoining removes previous links.",
+      "Habits include session length, nights, mornings, weekends,",
+      "swearing, politeness, apologies, go-aheads and stops.",
+      "Country comes from Cloudflare. No IP stored in D1.",
+      `Remove with --forget -y ${year} using your local key.`,
     ],
-    "Publish", "Skip", false,
+  )));
+  if (share) {
+    const p = prefs();
+    const id = installId(p);
+    if (!p.id || p.origin !== API) savePrefs({ id });
+    const send = () => compare(payload(stats, id));
+    const g = quiet ? await send() : await progress("Comparing your totals…", send);
+    if (g) { stats.global = g; credential = rankingId(id); }
+  } else if (!quiet) console.log(gray(available && !rank ? "         Rankings unavailable for this year" : "         Ranking skipped"));
+
+  const askPage = available && ask && !values.publish && !values["no-publish"];
+  if (!quiet) stage(4, askPage ? `Publish your ${year} recap on ${host}?` : "Public recap");
+  const publish = values.publish || (askPage && await confirm(
+    credential
+      ? "Your video and stats will be public and linked to world rankings."
+      : "Anyone with the link can see your video and stats.",
+    "Publish", "Skip", [
+      "Totals, title, agents, tools, languages and link preview.",
+      "Activity by date, hour and weekday may identify you.",
+      "No prompt text, code, projects, cost or location.",
+      ...(credential ? ["Country, cost and habit rankings never link to your recap."] : []),
+      "Publish updates the same link. Skip leaves it unchanged.",
+      `Remove with --unpublish -y ${year} using your edit key.`,
+    ],
   ));
-  let publicUrl: string | undefined;
   if (publish) {
     try {
-      publicUrl = await publishRecap(year, stats);
-      if (!quiet) console.log(`  ${lime("→")} ${bold("Share this link:")} ${bold(cyan(publicUrl))}`);
+      // Existing scripts that bypass the Publish prompt keep their explicit linking choice.
+      if (values["link-ranking"] && !credential) throw new Error("Ranking unavailable. Run again to link your recap.");
+      const ranking = askPage || values["link-ranking"] ? credential : undefined;
+      const send = () => publishRecap(year, stats, API, ranking);
+      stats.publicUrl = quiet ? await send() : await progress("Publishing your recap…", send);
+      if (!quiet) console.log(`         ${lime("✓")} ${gray("Published on " + host)}`);
     } catch (e) {
-      console.error("Could not confirm publication.", e instanceof Error ? e.message : "");
-      if (values.publish) process.exitCode = 1;
+      console.error("         Could not confirm publication.", e instanceof Error ? e.message : "");
+      process.exitCode = 1;
     }
-  }
-  if (publicUrl) stats.publicUrl = publicUrl;
+  } else if (!quiet) console.log(gray("         Publication skipped"));
   // the full stats hold prompts and project paths: readable by this user only
-  if (values.out) writeFileSync(values.out, JSON.stringify(stats, null, 2), { mode: 0o600 });
+  if (values.out && !writeAtomicJSON(values.out, stats, true)) throw new Error("Failed to save private stats to --out.");
   if (quiet) {
     if (cache) cache.save(partial);
     process.stdout.write(JSON.stringify(stats, null, 2) + "\n");
     return;
   }
-  // written after the work is done; never in the way
   if (cache) setImmediate(() => cache.save(partial));
-  const url = await startServer(stats, port);
-  console.log(`  ${lime("→")} ${bold("Your recap and video:")} ${bold(cyan(url))}`);
-  console.log(gray(`    ${!share && !publish ? "nothing left your machine · " : ""}Ctrl+C to stop the local server\n`));
-  if (!values["no-open"]) openBrowser(url);
-  await new Promise(() => {});
+  try {
+    const url = await preview(stats, port);
+    if (!values["no-open"]) await openBrowser(url);
+    console.log(`\n  ${gray("Private preview · expires after 1 h idle")}\n  ${gray(url)}`);
+  } catch {
+    console.error("  Could not open the private preview.");
+    process.exitCode = 1;
+  }
+  if (share) printRank(stats);
+  if (stats.publicUrl) console.log(`\n  ${lime("↗")} ${bold("Share your recap")}\n  ${bold(cyan(stats.publicUrl))}`);
+  else if (!share && !publish) console.log(gray("  Nothing uploaded."));
+  console.log(`\n  ${lime("♥")}  ${bold("Thanks for taking part!")}\n`);
 }
 
-const FIELDS = `
-    Totals rounded to 3 digits: tokens, cost, prompts, sessions, lines, active hours.
-    Active days, longest streak, peak hour, average session, your title, yearin.ai version.
-    Agents and models with their token counts; top tools and languages as percentages.
-    Your hour, weekday and month mix as percentages.
-    Two one-way hashes (a random install id, your first sessions' ids) so a re-run updates
-    your entry instead of adding one. Never prompts, code, commands or names of files,
-    folders or projects. The server keeps your country (two letters, for country rankings),
-    but no IP, user agent or exact time.`;
+// A short-lived loopback server keeps the private page available after exit.
+// Only IPC carries the stats and URL, never command-line arguments or a file.
+async function preview(stats: Stats, port: number): Promise<string> {
+  const { fork } = await import("node:child_process");
+  const entry = BIN ? process.execPath : new URL(import.meta.url.endsWith(".ts") ? "./preview.ts" : "./preview.js", import.meta.url);
+  const env = BIN ? { ...process.env, YEARIN_AI_PREVIEW: "1" } : process.env;
+  const child = fork(entry, [], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [], env });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const fail = () => {
+        clearTimeout(timeout);
+        reject(new Error("Preview unavailable"));
+      };
+      const timeout = setTimeout(fail, 10000);
+      child.once("error", fail);
+      child.once("exit", fail);
+      child.once("message", (url) => {
+        if (typeof url !== "string" || !url.startsWith("http://localhost:")) return fail();
+        clearTimeout(timeout);
+        child.off("exit", fail);
+        resolve(url);
+      });
+      child.send({ stats, port }, err => { if (err) fail(); });
+    });
+  } catch (error) {
+    child.kill();
+    throw error;
+  } finally {
+    if (child.connected) child.disconnect();
+    child.unref();
+  }
+}
 
 const size = (b: number) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
 
 function printSummary(s: Stats) {
   const t = s.totals;
-  const pad = (x: string, n: number) => x + " ".repeat(Math.max(0, n - x.length));
-  console.log("");
-  for (const a of s.agents.slice(0, 8)) console.log(`  ${pad(a.name, 14)} ${pad(compact(a.tokens) + " tokens", 16)} ${gray(int(a.prompts) + (a.prompts === 1 ? " prompt" : " prompts"))}`);
-  if (!s.agents.length) return;
-  console.log("");
+  if (!s.agents.length) return console.log(gray("         No activity in the selected year."));
+  const stat = (v: string, label: string) => bold(v) + " " + gray(v === "1" ? label.slice(0, -1) : label);
+  console.log(`         ${stat(compact(t.tokens), "tokens")}   ${stat(int(t.prompts), "prompts")}   ${stat(String(t.activeDays), "days")}`);
+  const details = [
+    t.cost > 0 && money(t.cost) + " API value",
+    s.streak.longest > 1 && s.streak.longest + "-day streak",
+    s.peakHour >= 0 && hour12(s.peakHour) + " peak",
+    s.longestSession && duration(s.longestSession.ms) + " longest run",
+  ].filter(Boolean);
+  if (details.length) console.log("         " + gray(details.join(" · ")));
+  const model = s.models[0]?.name.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+  console.log(`         ${pink(s.archetype.title)}${model ? gray("  ·  " + model) : ""}`);
+  for (const n of s.notes) if (n.includes("needs Node")) console.log(gray(`         ! ${n}`));
+}
+
+function printRank(s: Stats) {
   const g = s.global;
-  const rank = (p: number | undefined) => (g && !g.early && p !== undefined ? gray(`  top ${top(p)}`) : "");
-  const row = (label: string, value: string, extra = "") => console.log(`  ${gray(pad(label, 14))} ${bold(value)}${extra}`);
-  row("tokens", compact(t.tokens), rank(g?.tokens));
-  if (t.cost > 0) row("api value", money(t.cost), rank(g?.cost));
-  row("prompts", int(t.prompts), rank(g?.prompts));
-  row("active days", `${t.activeDays}${s.streak.longest > 1 ? gray(`  · ${s.streak.longest}-day streak`) : ""}`, rank(g?.activeDays));
-  if (s.peakHour >= 0) row("peak hour", hour12(s.peakHour));
-  if (s.models[0]) row("top model", s.models[0].name);
-  if (s.longestSession) row("longest run", duration(s.longestSession.ms));
-  console.log(`\n  ${dim("You are")} ${bold(tty ? pink(s.archetype.title) : s.archetype.title)}${g ? gray(`  ·  compared with ${int(g.total)} people`) : ""}`);
-  if (g?.country && typeof g.countryTokens === "number") console.log(gray(`  ${countryName(g.country)}: top ${top(g.countryTokens)} in tokens of ${int(g.countryTotal || 0)} people`));
-  console.log("");
-  for (const n of s.notes) if (n.includes("needs Node")) console.log(gray(`  ! ${n}`));
-}
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".woff2": "font/woff2",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-};
-
-function webDir() {
-  const here = fileURLToPath(new URL(".", import.meta.url));
-  for (const d of [join(here, "web"), join(here, "..", "..", "dist", "web")]) if (existsSync(join(d, "index.html"))) return d;
-  throw new Error("yearin.ai: web assets not found. Run `bun run build` first.");
-}
-
-/** Serves the recap page on localhost; returns its URL. Stops after an hour without requests. */
-async function startServer(stats: Stats, port: number): Promise<string> {
-  const dir = webDir();
-  const json = JSON.stringify(stats).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  const html = readFileSync(join(dir, "index.html"), "utf8").replace("<!--YEARIN_AI-->", () => `<script>window.__YEARIN_AI__=${json}</script>`);
-  const assetCache = new Map<string, Buffer>();
-  const baseHeaders = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
-  let last = Date.now();
-  const server = createServer((req, res) => {
-    last = Date.now();
-    // Block DNS rebinding attacks against localhost so external origins cannot read /stats.json
-    const host = (req.headers.host || "").toLowerCase();
-    if (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
-      res.writeHead(403, baseHeaders);
-      return res.end("forbidden");
+  if (!g) return console.log(gray("         Could not confirm ranking."));
+  if (g.early || g.tokens === undefined) return console.log(gray("         Joined · Rankings open at 30 participants"));
+  if (g.ranks) {
+    console.log(`\n  ${bold("Your best ranks")}  ${gray(int(g.total) + " participants")}`);
+    for (const p of best(g)) {
+      const local = p.local && g.country ? `  ·  #${int(p.local)} in ${countryName(g.country)}` : "";
+      console.log(`  ${lime(percentile(p).padEnd(10))} ${METRICS[p.metric][0]} ${gray(`#${int(p.position)} worldwide${local}`)}`);
     }
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405, { ...baseHeaders, allow: "GET, HEAD" });
-      return res.end("method not allowed");
-    }
-    let url: URL;
-    try {
-      url = new URL(req.url || "/", "http://localhost");
-    } catch {
-      res.writeHead(400, baseHeaders);
-      return res.end("bad request");
-    }
-    const send = (status: number, headers: Record<string, string>, body: string | Buffer) => {
-      res.writeHead(status, headers);
-      res.end(req.method === "HEAD" ? undefined : body);
-    };
-    if (url.pathname === "/" || url.pathname === "/index.html") {
-      return send(200, { ...baseHeaders, "content-type": MIME[".html"], "cache-control": "no-store" }, html);
-    }
-    if (url.pathname === "/stats.json") {
-      return send(200, { ...baseHeaders, "content-type": MIME[".json"], "cache-control": "no-store" }, json);
-    }
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(url.pathname);
-    } catch {
-      res.writeHead(400, baseHeaders);
-      return res.end("bad request");
-    }
-    if (decoded.includes("\0")) {
-      res.writeHead(400, baseHeaders);
-      return res.end("bad request");
-    }
-    const file = normalize(join(dir, decoded));
-    if (!file.startsWith(dir + sep)) {
-      res.writeHead(404, baseHeaders);
-      return res.end("not found");
-    }
-    let body = assetCache.get(file);
-    if (!body) {
-      try {
-        if (!statSync(file).isFile()) {
-          res.writeHead(404, baseHeaders);
-          return res.end("not found");
-        }
-        body = readFileSync(file);
-        assetCache.set(file, body);
-      } catch {
-        res.writeHead(404, baseHeaders);
-        return res.end("not found");
-      }
-    }
-    // fonts never change; scripts may change between yearin.ai versions served on the same port
-    const immutable = extname(file) === ".woff2" || /-[a-z0-9]{8}\.js$/.test(file);
-    send(200, { ...baseHeaders, "content-type": MIME[extname(file)] || "application/octet-stream", "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache" }, body);
-  });
-  const listen = (p: number) =>
-    new Promise<number>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(p, "127.0.0.1", () => resolve((server.address() as any).port));
-    });
-  let bound = 0;
-  for (const p of [port, port + 1, port + 2, port + 3, 0]) {
-    try {
-      bound = await listen(p);
-      break;
-    } catch {}
+    if (g.personality) console.log(gray(`  ${rarity(g)} share your title · ${s.archetype.title}`));
+    console.log(`  ${cyan(API + "/rankings?year=" + s.year)}`);
+    return;
   }
-  setInterval(() => Date.now() - last > 3600_000 && process.exit(0), 60_000).unref();
-  return `http://localhost:${bound}`;
+  const ranks = (["tokens", "prompts", "cost", "activeDays", "streak", "lines"] as const)
+    .filter(k => g[k] !== undefined && (k !== "cost" || s.totals.cost > 0))
+    .map(k => lime("Top " + top(g[k]!)) + gray(" " + (k === "activeDays" ? "days" : k)));
+  for (let i = 0; i < ranks.length; i += 3) console.log("         " + ranks.slice(i, i + 3).join("   "));
+  if (g.country && typeof g.countryTokens === "number") console.log(gray(`         ${countryName(g.country)} · top ${top(g.countryTokens)} in tokens`));
 }
 
 /** The default browser on macOS, Windows, WSL and Linux. Best effort: the URL is printed above, and a missing
  *  opener (no xdg-open on a server or WSL) must not take the CLI down, so failures fall through to the next one. */
-function openBrowser(url: string) {
+async function openBrowser(url: string) {
+  const { spawn } = await import("node:child_process");
   const wsl = process.platform === "linux" && (!!process.env.WSL_DISTRO_NAME || /microsoft/i.test(release()));
   const openers: [string, string[]][] =
     process.platform === "darwin"

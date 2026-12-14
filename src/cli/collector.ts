@@ -66,6 +66,7 @@ export interface Data {
   languages: Record<string, number>;
   slash: Record<string, number>;
   shortPrompts: Record<string, number>;
+  matches: { polite: number; rage: number; sorry: number };
   words: Record<WordKey, number>;
   lines: { added: number; removed: number };
   prompts: { count: number; words: number; longest: number };
@@ -95,6 +96,7 @@ export function emptyData(): Data {
     languages: dict(),
     slash: dict(),
     shortPrompts: dict(),
+    matches: { polite: 0, rage: 0, sorry: 0 },
     words: Object.fromEntries(WORDS.map((w) => [w, 0])) as Record<WordKey, number>,
     lines: { added: 0, removed: 0 },
     prompts: { count: 0, words: 0, longest: 0 },
@@ -138,12 +140,18 @@ const count = (rx: RegExp, s: string) => {
   return n;
 };
 
-const HOME = process.env.YEARIN_AI_HOME || homedir();
-const HOME_NORM = HOME.replace(/\\/g, "/");
+// the home folder, normalized once per value: read on every call, like fsutil's home(), never frozen at import
+let homeRaw = "";
+let homeNorm = "";
 export function projectKey(cwd: string | undefined | null) {
   if (!cwd) return "";
+  const h = process.env.YEARIN_AI_HOME || homedir();
+  if (h !== homeRaw) {
+    homeRaw = h;
+    homeNorm = h.replace(/\\/g, "/");
+  }
   let p = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (HOME_NORM && p.startsWith(HOME_NORM)) p = "~" + p.slice(HOME_NORM.length);
+  if (homeNorm && p.startsWith(homeNorm)) p = "~" + p.slice(homeNorm.length);
   return p;
 }
 export const projectName = (key: string) => basename(key) || key;
@@ -390,7 +398,16 @@ export class Collector {
     const words = text.length > 200000 ? Math.round(text.length / 6) : countWords(text);
     pr.words += words;
     if (words > pr.longest) pr.longest = words;
-    for (const k of COUNT_WORDS) this.d.words[k] += count(RX[k]!, sample);
+    let polite = false;
+    for (const k of COUNT_WORDS) {
+      const n = count(RX[k]!, sample);
+      if (!n) continue;
+      this.d.words[k] += n;
+      if (k === "thanks" || k === "please") polite = true;
+      if (k === "swears") this.d.matches.rage++;
+      if (k === "sorry") this.d.matches.sorry++;
+    }
+    if (polite) this.d.matches.polite++;
     if (RX.continue!.test(sample)) this.d.words.continue++;
     if (text.length <= 24 && !text.includes("\n")) {
       const k = text.toLowerCase().replace(/[.!¡¿?\s]+$/g, "");

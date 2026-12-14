@@ -1,11 +1,16 @@
 // Plays a Timeline on a canvas, in sync with its soundtrack (the audio clock drives the frames).
-import { W, H, buildTimeline, type Timeline, type VideoOptions } from "./render.ts";
-import { renderMusic } from "./music.ts";
+import { W, H, FPS, buildTimeline, type Timeline, type VideoOptions } from "./render.ts";
 import type { Stats } from "../shared/types.ts";
 
 export class Player {
   tl!: Timeline;
-  music!: Promise<AudioBuffer | null>;
+  private soundtrack?: Promise<AudioBuffer | null>;
+  // A silent preview needs neither the synthesis code nor a full stereo PCM buffer.
+  get music() {
+    const { tl, opts: { music } } = this;
+    return this.soundtrack ??= music === "none" ? Promise.resolve(null)
+      : import("./music.ts").then(({ renderMusic }) => renderMusic(music, tl)).catch(() => null);
+  }
   pos = 0;
   playing = false;
   muted = false;
@@ -25,10 +30,10 @@ export class Player {
 
   constructor(public canvas: HTMLCanvasElement, public stats: Stats, public opts: VideoOptions) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
+    this.resize();
     this.rebuild();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
-    this.resize();
   }
 
   rebuild() {
@@ -36,11 +41,10 @@ export class Player {
     this.tl = buildTimeline(this.stats, this.opts);
     const summary = this.tl.scenes.find((s) => s.id === "summary");
     this.poster = summary ? summary.start + 3.2 : this.tl.duration / 2;
-    this.music = renderMusic(this.opts.music, this.tl).catch(() => null);
+    this.soundtrack = undefined;
     if (at >= 0) this.pos = Math.min(this.tl.duration - 0.01, at * this.tl.duration);
     else this.pos = this.poster;
-    if (this.playing) this.restartAudio();
-    this.draw();
+    this.seek(this.pos);
   }
 
   resize() {
@@ -51,8 +55,8 @@ export class Player {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      if (this.tl) this.draw();
     }
-    this.draw();
   }
 
   draw() {
@@ -71,6 +75,7 @@ export class Player {
     this.wall = performance.now() - this.pos * 1000;
     // pictures start right away on the wall clock; sound joins when the browser allows it
     if (!this.muted) this.ensureAudio();
+    let frame = -1;
     const tick = () => {
       if (!this.playing) return;
       // follow the audio clock when we have one so picture and sound never drift
@@ -87,7 +92,11 @@ export class Player {
           return;
         }
       }
-      this.draw();
+      const next = Math.floor(this.pos * FPS);
+      if (next !== frame) {
+        frame = next;
+        this.draw();
+      }
       this.raf = requestAnimationFrame(tick);
     };
     cancelAnimationFrame(this.raf);
@@ -121,7 +130,7 @@ export class Player {
     this.stopAudio();
     const seq = this.audioSeq;
     // a suspended context (no user gesture yet) has a frozen clock: run on the wall clock instead
-    if (!this.actx || !this.gain || this.actx.state !== "running") return;
+    if (this.muted || !this.actx || !this.gain || this.actx.state !== "running") return;
     const buf = await this.music;
     if (seq !== this.audioSeq || !buf || !this.playing || !this.actx || !this.gain) return;
     const src = this.actx.createBufferSource();
@@ -157,7 +166,10 @@ export class Player {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.gain) this.gain.gain.value = m ? 0 : 1;
-    if (!m && this.playing) this.ensureAudio();
+    if (m) {
+      this.stopAudio();
+      this.wall = performance.now() - this.pos * 1000;
+    } else if (this.playing) this.ensureAudio();
   }
   destroy() {
     this.pause();

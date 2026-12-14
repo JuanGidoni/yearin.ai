@@ -9,6 +9,8 @@ export interface Named {
 }
 /** Where you stand among everyone who shared: fraction of people below you, per metric (0–1). */
 export interface Global {
+  ranks?: import("./rankings.ts").Place[];
+  personality?: number;
   total: number;
   /** fewer people than the server's minimum have shared: no percentiles yet */
   early?: boolean;
@@ -72,5 +74,6 @@ export interface Stats {
   prompt: { avgWords: number; longest: number };
   archetype: Archetype;
   notes: string[];
+  matches?: { polite: number; rage: number; sorry: number };
   global?: Global;
 }

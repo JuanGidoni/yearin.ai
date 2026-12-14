@@ -239,6 +239,7 @@ export function pixelScore(scenes: Timeline["scenes"]): Note[] {
         [D5, Fs5, A5, D6, A5, Fs5, D5, A4].forEach((p, k) => add("bell", 5 + k * 0.5, p, 0.8, 0.4 * (1 - k / 9)));
         break;
     }
+
   }
   return notes;
 }

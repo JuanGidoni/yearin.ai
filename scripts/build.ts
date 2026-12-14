@@ -76,8 +76,54 @@ export async function buildPkg() {
     define: { YEARIN_AI_VERSION: JSON.stringify(pkg.version), YEARIN_AI_API: JSON.stringify(process.env.YEARIN_AI_API_URL ?? DEFAULT_SITE) },
     banner: "#!/usr/bin/env node",
   });
+  await build({
+    entrypoints: [join(root, "src/cli/preview.ts")],
+    outdir: dist,
+    naming: "preview.js",
+    target: "node",
+    format: "esm",
+    minify: true,
+  });
   chmodSync(join(dist, "cli.js"), 0o755);
   await buildWeb({ out: join(dist, "web") });
+}
+
+/** Standalone executables: `bun run build:bin [target…]` → release/yearin.ai-<target>[.exe] */
+export const BIN_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "windows-x64"];
+
+export async function buildBin(targets = BIN_TARGETS) {
+  const unknown = targets.filter((t) => !BIN_TARGETS.includes(t));
+  if (unknown.length) throw new Error(`unknown target ${unknown.join(", ")} (${BIN_TARGETS.join(", ")})`);
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  await buildPkg(); // dist/web is embedded as web/
+  const out = join(root, "release");
+  rmSync(out, { recursive: true, force: true });
+  const define = {
+    YEARIN_AI_VERSION: JSON.stringify(pkg.version),
+    YEARIN_AI_API: JSON.stringify(process.env.YEARIN_AI_API_URL ?? DEFAULT_SITE),
+    YEARIN_AI_BIN: "true",
+  };
+  for (const t of targets) {
+    // baseline x64 builds run on CPUs without AVX2 too
+    const target = "bun-" + t.replace(/^(\w+-x64)/, "$1-baseline");
+    const file = join(out, `yearin.ai-${t}${t.startsWith("windows") ? ".exe" : ""}`);
+    const r = Bun.spawnSync([
+      process.execPath, "build", "--compile", `--target=${target}`, "--minify",
+      // a .env or bunfig.toml in the folder the user runs it from must not configure (or preload code into) it
+      "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
+      ...Object.entries(define).map(([k, v]) => `--define=${k}=${v}`),
+      join(root, "src/cli/bin.ts"), "--asset=web", `--outfile=${file}`,
+    ], { cwd: join(root, "dist"), stdout: "ignore", stderr: "pipe" });
+    if (!r.success) throw new Error(`build:bin ${t}\n${r.stderr.toString()}`);
+    // cross-compiled macOS binaries keep the Bun runtime's signature, invalid once the app is appended: sign ad hoc
+    if (t.startsWith("darwin")) {
+      if (process.platform !== "darwin") console.warn(`  ${t}: build on macOS (codesign) or its signature stays invalid`);
+      else if (!Bun.spawnSync(["codesign", "--force", "--sign", "-", file], { stderr: "ignore" }).success) throw new Error(`codesign ${file}`);
+    }
+    const sum = createHash("sha256").update(readFileSync(file)).digest("hex");
+    writeFileSync(join(out, "SHA256SUMS"), `${sum}  ${file.slice(out.length + 1)}\n`, { flag: "a" });
+    console.log(`  ${t} → release/${file.slice(out.length + 1)}`);
+  }
 }
 
 /**
@@ -119,7 +165,7 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const built = await build({
-    entrypoints: [join(root, "site/main.ts")],
+    entrypoints: [join(root, "site/main.ts"), join(root, "site/rankings.ts")],
     outdir: out,
     target: "browser",
     format: "esm",
@@ -129,7 +175,8 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
     // hashed entry and chunks live in /c/ so everything JS can be cached forever (see _headers)
     naming: { entry: "c/[name]-[hash].[ext]", chunk: "c/[name]-[hash].[ext]" },
   });
-  const mainEntry = built.outputs.find((x) => x.kind === "entry-point")!.path.slice(out.length + 1);
+  const entry = (name: string) => built.outputs.find((x) => x.kind === "entry-point" && x.path.includes("/c/" + name + "-"))!.path.slice(out.length + 1);
+  const mainEntry = entry("main");
   const fonts = hashFonts(out);
   rewriteJS(out, fonts);
   await buildWeb({ out: join(out, "recap"), sharedFonts: fonts });
@@ -161,12 +208,15 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   if (!site) html = html.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta property="og:url"[^>]*>/g, "");
   if (o.inject) html = html.replace("</body>", () => `${o.inject}\n  </body>`);
   writeFileSync(join(out, "index.html"), inline(html, "site.css", css));
+  let rankings = readFileSync(join(root, "site/rankings.html"), "utf8").replace("rankings.js", entry("rankings"));
+  if (o.inject) rankings = rankings.replace("</body>", () => o.inject + "</body>");
+  writeFileSync(join(out,"rankings.html"), inline(rankings,"rankings.css",readCSS("rankings.css")));
   let privacy = readFileSync(join(root, "site/privacy.html"), "utf8").replaceAll("%SITE_URL%", site).replaceAll("%REPO_URL%", repo);
   if (!site) privacy = privacy.replace(/\s*<link rel="canonical"[^>]*>/, "");
   if (o.inject) privacy = privacy.replace("</body>", () => `${o.inject}\n  </body>`);
   writeFileSync(join(out, "privacy.html"), inline(privacy, "privacy.css", privacyCss));
   writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\n${site ? `Sitemap: ${site}/sitemap.xml\n` : ""}`);
-  if (site) writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}/</loc></url><url><loc>${site}/privacy</loc></url></urlset>\n`);
+  if (site) writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}/</loc></url><url><loc>${site}/privacy</loc></url><url><loc>${site}/rankings</loc></url></urlset>\n`);
   cpSync(join(root, "site/public"), out, { recursive: true });
   writeFileSync(join(out, "404.html"), fonts(readFileSync(join(out, "404.html"), "utf8")));
   // Cloudflare static assets: content-hashed files never change, so browsers keep them for a year
@@ -178,7 +228,7 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
       ["/fonts/*", "/c/*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable\n`).join("") +
       ["/og.png", "/favicon.svg"].map((p) => `${p}\n  Cache-Control: public, max-age=86400\n`).join("") +
       // HTML pages cache briefly at the edge and revalidate in background; sans font starts downloading via Early Hints
-      ["/", "/privacy"]
+      ["/", "/privacy", "/rankings"]
         .map((p) => `${p}\n  Cache-Control: public, max-age=300, stale-while-revalidate=86400\n  Link: </fonts/${sansFont}>; rel=preload; as=font; type="font/woff2"; crossorigin\n`)
         .join(""),
   );
@@ -191,6 +241,7 @@ if (import.meta.main) {
       await buildPkg();
       console.log("package → dist/");
     }
+    if (only === "bin") await buildBin(process.argv.length > 3 ? process.argv.slice(3) : undefined);
     if (!only || only === "site") {
       await buildSite({ site: process.env.SITE_URL ?? DEFAULT_SITE });
       console.log("site → site/dist/");

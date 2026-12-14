@@ -125,7 +125,8 @@ main {
 /* ── video column ─────────────────────────────────────────── */
 .player {
   position: sticky;
-  top: 20px;
+  /* Let tall controls scroll into view before pinning the player. */
+  top: min(20px, 100svh - var(--player-height, 0px) - 12px);
 }
 @media (max-width: 900px) {
   .player {
@@ -143,6 +144,11 @@ main {
   background: #000;
   outline: 1px solid var(--line);
   cursor: pointer;
+}
+@media (min-width: 901px) {
+  .screen {
+    width: clamp(225px, (100svh - 300px) * 9 / 16, 100%);
+  }
 }
 .screen canvas {
   display: block;
@@ -197,8 +203,8 @@ main {
 }
 .scrub i {
   background: #fff;
-  right: auto;
-  width: 0;
+  transform-origin: left;
+  transform: scaleX(0);
 }
 .time {
   font-size: 12px;
@@ -254,6 +260,7 @@ main {
   .recap-link button { padding-inline: 8px; }
 }
 .check {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -263,6 +270,7 @@ main {
   user-select: none;
 }
 .check input {
+  flex-shrink: 0;
   appearance: none;
   width: 16px;
   height: 16px;
@@ -623,3 +631,7 @@ main {
   color: #fff;
   font-size: 14px;
 }
+.world p, .world details { grid-column:1/-1; min-width:0; margin:10px 0 0; font-size:14px; }
+.world summary { color:var(--accent); cursor:pointer; }
+#rank-card { width:100%; height:auto; display:block; margin:14px 0; border:1px solid var(--line); }
+.world button, .world select { font:inherit; color:white; background:#171717; padding:9px; border:1px solid #444; cursor:pointer; margin:4px 0; }

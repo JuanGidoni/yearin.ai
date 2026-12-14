@@ -22,7 +22,16 @@ export function tilesHTML() {
   const symbols = TILES.map(([key]) => {
     const svg = COLOR_LOGOS[key] || "";
     const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1] || "0 0 24 24";
-    const inner = svg.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+    const [, , vw, vh] = viewBox.split(/[\s,]+/).map(Number);
+    // A userSpaceOnUse mask/filter with no size defaults to 120% of its viewport, and the viewport of
+    // a <symbol> in the 0×0 defs <svg> is empty, so it clips the whole logo (Antigravity's colour
+    // mark). Pin the region to what it is in the logo's own viewBox.
+    const inner = svg
+      .replace(/^[\s\S]*?<svg[^>]*>/, "")
+      .replace(/<\/svg>\s*$/, "")
+      .replace(/<(mask|filter)\b([^>]*)>/g, (tag, name, attrs) =>
+        /Units="userSpaceOnUse"/.test(attrs) && !/\swidth=/.test(attrs) ? `<${name}${attrs} width="${+(vw * 1.2).toFixed(3)}" height="${+(vh * 1.2).toFixed(3)}">` : tag,
+      );
     return `<symbol id="lg-${key}" viewBox="${viewBox}">${inner}</symbol>`;
   }).join("");
   const use = (key: string) => `<svg><use href="#lg-${key}"/></svg>`;

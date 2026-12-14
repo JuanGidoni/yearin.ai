@@ -422,7 +422,8 @@ h1 {
 
 .band,
 .steps,
-.private {
+.private,
+.sponsors {
   border-top: 1px solid var(--line);
   padding: 72px 0;
 }
@@ -1204,6 +1205,55 @@ h2 {
   .private-grid { grid-template-columns: 1fr; gap: 28px; }
 }
 
+/* ── sponsors: the official marks, InfoJobs in its white version for the dark page ── */
+.sponsor-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+.sponsor-list a {
+  display: grid;
+  place-items: center;
+  height: 148px;
+  padding: 0 24px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.72);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.sponsor-list a:hover,
+.sponsor-list a:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--brand) 9%, #000);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.sponsor-list svg {
+  display: block;
+  max-width: 100%;
+  transition: transform 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.sponsor-list a:hover svg {
+  transform: scale(1.05);
+}
+.sponsor-list .dd {
+  height: 26px;
+}
+.sponsor-list .ij {
+  height: 34px;
+}
+@media (max-width: 560px) {
+  .sponsor-list { grid-template-columns: 1fr; }
+  .sponsor-list a { height: 112px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sponsor-list a:hover svg { transform: none; }
+}
+
 /* ── footer ── */
 .foot {
   border-top: 1px solid var(--line);
@@ -1330,7 +1380,7 @@ h2 {
   color: #fff;
 }
 /* skip offscreen layout & paint until scrolled near */
-.watch, .band, .steps, .levels, .private, .foot {
+.watch, .band, .steps, .levels, .private, .sponsors, .foot {
   content-visibility: auto;
 }
 .watch { contain-intrinsic-size: auto 880px; }
@@ -1338,4 +1388,10 @@ h2 {
 .steps { contain-intrinsic-size: auto 330px; }
 .levels { contain-intrinsic-size: auto 740px; }
 .private { contain-intrinsic-size: auto 340px; }
+.sponsors { contain-intrinsic-size: auto 320px; }
 .foot { contain-intrinsic-size: auto 300px; }
+
+.boards { margin-left:auto; font-size:15px; color:#c6f432; text-decoration:none; }
+.boards:hover { text-decoration:underline; }
+.boards + .gh { margin-left:6px; }
+@media(max-width:500px) { .nav { gap:8px; } .boards + .gh { padding:0 6px; margin:0; } .gh span { display:none; } .nav .word { font-size:23px; } }

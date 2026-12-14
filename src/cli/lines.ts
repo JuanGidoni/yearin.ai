@@ -45,13 +45,15 @@ export function eachLine(path: string, want: (head: string, length: number) => b
               break;
             }
           }
-          parts.push(Buffer.from(buf.subarray(pos, end)));
           partLen += end - pos;
           if (complete) {
-            const whole = Buffer.concat(parts, partLen);
+            // The final slice is consumed synchronously, before the next read reuses buf.
+            if (want(partHead, partLen)) {
+              parts.push(buf.subarray(pos, end));
+              line(Buffer.concat(parts, partLen).toString("utf8"));
+            }
             parts = null;
-            if (want(partHead, whole.length)) line(whole.toString("utf8"));
-          }
+          } else parts.push(Buffer.from(buf.subarray(pos, end)));
         } else if (complete) {
           if (end - pos > 1) {
             const head = buf.toString("latin1", pos, Math.min(end, pos + HEAD));
@@ -72,8 +74,7 @@ export function eachLine(path: string, want: (head: string, length: number) => b
       }
     }
     if (parts && partLen > 1) {
-      const whole = Buffer.concat(parts, partLen);
-      if (want(partHead, whole.length)) line(whole.toString("utf8"));
+      if (want(partHead, partLen)) line((parts.length === 1 ? parts[0] : Buffer.concat(parts, partLen)).toString("utf8"));
     }
   } finally {
     closeSync(fd);

@@ -32,6 +32,7 @@ const FAMILY: [RegExp, string][] = [
   [/minimax/, "minimax"],
 ];
 
+export const isKnownModel = (id: string) => Object.hasOwn(T, id);
 const PRICE_KEYS = Object.keys(T);
 const EXCLUDE_NON_CHAT = /(image|audio|tts|realtime|embed|transcribe|search|live)/;
 const SMALL_RX = /(mini|nano|lite)/;
@@ -42,11 +43,11 @@ export function priceOf(model: string): [number, number, number, number] | null 
   let hit = cache.get(model);
   if (hit !== undefined) return hit;
   const k = normModel(model);
-  hit = T[k] ?? null;
+  hit = isKnownModel(k) ? T[k] : null;
   // progressively drop trailing segments: gpt-6.2-astra-high → gpt-6.2-astra → gpt-6.2
   for (let s = k; !hit && s.includes("-"); ) {
     s = s.slice(0, s.lastIndexOf("-"));
-    hit = T[s] ?? null;
+    hit = isKnownModel(s) ? T[s] : null;
   }
   if (!hit) {
     // newest priced model of the same family (keys sorted so the highest version wins)

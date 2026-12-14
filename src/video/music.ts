@@ -1,27 +1,23 @@
 // Original soundtracks synthesized with Web Audio, rendered offline once and reused for the preview and
 // the export. Both use the same timeline as the canvas.
 import { pixelScore } from "./pixel.ts";
+import { effectNotes, SPARKS } from "./fx.ts";
 import { BEAT, type Timeline } from "./render.ts";
 
-export type TrackId = "pixel" | "neon" | "none";
-export const TRACKS: { id: TrackId; name: string }[] = [
-  { id: "pixel", name: "8-bit" },
-  { id: "neon", name: "Neon" },
-  { id: "none", name: "No music" },
-];
+import type { TrackId } from "./tracks.ts";
 
 const midi = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
-const MAX_CACHE = 6;
+const MAX_CACHE = 2;
 const cache = new Map<string, Promise<AudioBuffer | null>>();
 /** Same track and scene layout → same soundtrack: rendered once. 48 kHz: what every encoder takes, Opus included. */
 export function renderMusic(track: TrackId, tl: Timeline, sampleRate = 48000): Promise<AudioBuffer | null> {
   if (track === "none") return Promise.resolve(null);
-  const layout = track === "pixel" ? tl.scenes.map(({ id, start, reveals }) => [id, start, reveals]) : tl.cues;
+  const layout = tl.scenes.map(({ id, start, reveals, fx }) => [id, start, reveals, fx]);
   const key = JSON.stringify([track, tl.duration, layout, sampleRate]);
   let hit = cache.get(key);
   if (!hit) {
-    hit = track === "neon" ? neon(tl.duration, tl.cues, sampleRate) : pixel(tl, sampleRate);
+    hit = track === "neon" ? neon(tl, sampleRate) : pixel(tl, sampleRate);
     cache.set(key, hit);
     if (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value!);
     hit.catch(() => cache.delete(key));
@@ -29,7 +25,7 @@ export function renderMusic(track: TrackId, tl: Timeline, sampleRate = 48000): P
   return hit;
 }
 
-/** Context, master bus with fades and a compressor. */
+/** Context, master bus with fades and a compressor, and the small sound-chip kit the tracks share. */
 function setup(duration: number, sampleRate: number, level = 0.8) {
   const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate), sampleRate);
   const master = ctx.createGain();
@@ -54,20 +50,6 @@ function setup(duration: number, sampleRate: number, level = 0.8) {
     } else g.connect(master);
     return g;
   };
-  return { ctx, master, bus };
-}
-
-// 8-bit: the score of pixel.ts played on a small sound chip. A 25% pulse lead with a dotted-eighth echo, a
-// thinner pulse a third below it in the chorus, chiming square bells for the reveals, soft pulse stabs and
-// pads, a triangle bass and LFSR noise drums. Upper harmonics are trimmed at the source to keep it gentle.
-async function pixel(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
-  const { ctx, bus } = setup(tl.duration, sampleRate, 0.9);
-  const pulse = (duty: number, falloff: number) => {
-    const real = new Float32Array(24);
-    for (let k = 1; k < real.length; k++) real[k] = Math.sin(k * Math.PI * duty) / k ** falloff;
-    return ctx.createPeriodicWave(real, new Float32Array(real.length));
-  };
-  const waves = { lead: pulse(0.25, 1.25), alto: pulse(0.125, 1.4), bell: pulse(0.5, 1.5), stab: pulse(0.375, 1.9), pad: pulse(0.3, 2.3) };
   const filter = (type: BiquadFilterType, freq: number, q: number, out: AudioNode) => {
     const f = ctx.createBiquadFilter();
     f.type = type;
@@ -76,6 +58,87 @@ async function pixel(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
     f.connect(out);
     return f;
   };
+  /** A pulse wave with its upper harmonics trimmed: the higher the falloff, the softer. */
+  const pulse = (duty: number, falloff: number) => {
+    const real = new Float32Array(24);
+    for (let k = 1; k < real.length; k++) real[k] = Math.sin(k * Math.PI * duty) / k ** falloff;
+    return ctx.createPeriodicWave(real, new Float32Array(real.length));
+  };
+  const osc = (wave: PeriodicWave | OscillatorType, hz: number) => {
+    const o = ctx.createOscillator();
+    if (typeof wave === "string") o.type = wave as OscillatorType;
+    else o.setPeriodicWave(wave);
+    o.frequency.value = hz;
+    return o;
+  };
+  const voice = (src: AudioScheduledSourceNode, out: AudioNode, at: number, peak: number, attack: number, sustain: number, length: number, release: number) => {
+    const g = ctx.createGain();
+    const end = at + Math.max(length, attack + 0.01);
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(peak, at + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(1e-4, peak * sustain), end);
+    g.gain.setTargetAtTime(0, end, release / 4);
+    src.connect(g).connect(out);
+    src.start(at);
+    src.stop(end + release);
+  };
+  // the long mode of a 15-bit LFSR, as a sound chip makes its noise
+  const lfsr = ctx.createBuffer(1, sampleRate, sampleRate);
+  const data = lfsr.getChannelData(0);
+  for (let i = 0, reg = 1; i < data.length; i++) {
+    reg = (reg >> 1) | (((reg ^ (reg >> 1)) & 1) << 14);
+    data[i] = reg & 1 ? 1 : -1;
+  }
+  const hiss = () => {
+    const src = ctx.createBufferSource();
+    src.buffer = lfsr;
+    src.loop = true;
+    return src;
+  };
+  return { ctx, master, bus, filter, pulse, osc, voice, hiss };
+}
+type Kit = ReturnType<typeof setup>;
+
+/** The low effects of fx.ts (counters, pixel text, the static, the burst), on any track. */
+function effects({ bus, filter, pulse, osc, voice, hiss }: Kit, tl: Timeline, sparks: number[], gain = 1) {
+  const out = [bus(0.12 * gain, -0.35), bus(0.12 * gain, 0.35)];
+  const crackle = filter("highpass", 2600, 0.6, bus(0.08 * gain));
+  const round = pulse(0.5, 1.5);
+  const thin = pulse(0.125, 1.4);
+  for (const { part, at, length, pitch, level } of effectNotes(tl.scenes, sparks)) {
+    switch (part) {
+      case "tick":
+        voice(osc(round, midi(pitch)), out[pitch % 2], at, level, 0.001, 0.05, length, 0.01);
+        break;
+      case "chirp": {
+        // a blip that drops a little in pitch, like a pixel landing
+        const o = osc(thin, midi(pitch));
+        o.frequency.setValueAtTime(midi(pitch), at);
+        o.frequency.exponentialRampToValueAtTime(midi(pitch - 5), at + length);
+        voice(o, out[pitch % 2], at, level, 0.002, 0.1, length, 0.01);
+        break;
+      }
+      case "crackle":
+        voice(hiss(), crackle, at, level, 0.001, 0.05, length, 0.01);
+        break;
+      case "fizz": {
+        const f = filter("lowpass", 9000, 0.7, out[0]);
+        f.frequency.setValueAtTime(9000, at);
+        f.frequency.exponentialRampToValueAtTime(700, at + length);
+        voice(hiss(), f, at, level * 0.5, 0.01, 0.02, length, 0.05);
+        break;
+      }
+    }
+  }
+}
+
+// 8-bit: the score of pixel.ts played on a small sound chip. A 25% pulse lead with a dotted-eighth echo, a
+// thinner pulse a third below it in the chorus, chiming square bells for the reveals, soft pulse stabs and
+// pads, a triangle bass and LFSR noise drums. Upper harmonics are trimmed at the source to keep it gentle.
+async function pixel(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
+  const kit = setup(tl.duration, sampleRate, 0.9);
+  const { ctx, bus, filter, pulse, osc, voice, hiss } = kit;
+  const waves = { lead: pulse(0.25, 1.25), alto: pulse(0.125, 1.4), bell: pulse(0.5, 1.5), stab: pulse(0.375, 1.9), pad: pulse(0.3, 2.3) };
   const lead = bus(0.12, -0.08);
   const alto = bus(0.06, 0.3);
   const bell = bus(0.075, 0.2);
@@ -99,38 +162,6 @@ async function pixel(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
   echo(lead, 0.75, 0.45, 0.22, 2200);
   echo(lead, 1.5, -0.45, 0.1, 1500);
   echo(bell, 0.75, -0.4, 0.18, 2600);
-
-  // the long mode of a 15-bit LFSR, as a sound chip makes its noise
-  const noise = ctx.createBuffer(1, sampleRate, sampleRate);
-  const data = noise.getChannelData(0);
-  for (let i = 0, reg = 1; i < data.length; i++) {
-    reg = (reg >> 1) | (((reg ^ (reg >> 1)) & 1) << 14);
-    data[i] = reg & 1 ? 1 : -1;
-  }
-  const hiss = () => {
-    const src = ctx.createBufferSource();
-    src.buffer = noise;
-    src.loop = true;
-    return src;
-  };
-  const osc = (wave: PeriodicWave | OscillatorType, hz: number) => {
-    const o = ctx.createOscillator();
-    if (typeof wave === "string") o.type = wave as OscillatorType;
-    else o.setPeriodicWave(wave);
-    o.frequency.value = hz;
-    return o;
-  };
-  const voice = (src: AudioScheduledSourceNode, out: AudioNode, at: number, peak: number, attack: number, sustain: number, length: number, release: number) => {
-    const g = ctx.createGain();
-    const end = at + Math.max(length, attack + 0.01);
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(peak, at + attack);
-    g.gain.exponentialRampToValueAtTime(Math.max(1e-4, peak * sustain), end);
-    g.gain.setTargetAtTime(0, end, release / 4);
-    src.connect(g).connect(out);
-    src.start(at);
-    src.stop(end + release);
-  };
 
   for (const { part, at, length, pitch, level } of pixelScore(tl.scenes)) {
     switch (part) {
@@ -197,6 +228,7 @@ async function pixel(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
       }
     }
   }
+  effects(kit, tl, SPARKS.pixel);
   return ctx.startRendering();
 }
 
@@ -211,8 +243,10 @@ const CHORDS = [
 ];
 const ROOTS = [45, 41, 36, 43];
 
-async function neon(duration: number, cues: number[], sampleRate: number): Promise<AudioBuffer> {
-  const { ctx, master, bus } = setup(duration, sampleRate, 0.8);
+async function neon(tl: Timeline, sampleRate: number): Promise<AudioBuffer> {
+  const { duration, cues } = tl;
+  const kit = setup(duration, sampleRate, 0.8);
+  const { ctx, master, bus } = kit;
   const noise = ctx.createBuffer(1, sampleRate, sampleRate);
   const nd = noise.getChannelData(0);
   let seed = 7;
@@ -400,6 +434,9 @@ async function neon(duration: number, cues: number[], sampleRate: number): Promi
   // final chord rings out
   const endAt = Math.max(finale, duration - 2.5);
   for (const n of [45, 57, 60, 64, 69]) tone(endAt, midi(n), "triangle", padFilter, 0.9, 2.4);
+
+  // a little louder than on the chip: the saws and the four-on-the-floor cover more
+  effects(kit, tl, SPARKS.neon, 1.4);
 
   return ctx.startRendering();
 }

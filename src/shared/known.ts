@@ -1,5 +1,4 @@
-// Names allowed to leave the machine when sharing. Anything else is reported as "other" (models) or dropped,
-// so a company's internal model, a custom MCP tool or an unusual name can never identify anyone.
+// Allowlisted categories only. Model names stay local.
 export const PUBLIC_AGENTS = new Map(Object.entries({
   claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", gemini: "Gemini CLI", opencode: "OpenCode",
   copilot: "Copilot CLI", cursor: "Grok Build", junie: "Junie", grok: "Grok", amp: "Amp", droid: "Droid", qwen: "Qwen Code",
@@ -14,5 +13,10 @@ export const LANGUAGES = [
   "OCaml", "Elm", "Gleam", "V", "Docker", "Make",
 ];
 export const ARCHETYPE_IDS = ["whale", "polite", "owl", "bird", "streak", "marathon", "poly", "weekend", "boss", "delegator", "spicy", "vibe"];
-/** public model families from the big providers: everything else becomes "other" */
-export const MODEL_RX = /^(claude|gpt|chatgpt|o[1-9]|codex|gemini|gemma|grok|kimi|moonshot|glm|qwen|qwq|deepseek|minimax|mistral|codestral|devstral|magistral|llama|nova|command|phi|sonar|ring|ling|kat)[\w.\-]{0,40}$/;
+
+/** Three significant digits for large totals, applied both before transfer and before storage. */
+export function round3(n: number) {
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const k = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 2);
+  return Math.round(n / k) * k;
+}

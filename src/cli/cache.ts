@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { home, writeAtomicJSON } from "./fsutil.ts";
 import type { Data } from "./collector.ts";
 
-const FORMAT = 1;
+const FORMAT = 2;
 type Entry = [size: number, mtime: number, data: Data];
 
 function dir() {

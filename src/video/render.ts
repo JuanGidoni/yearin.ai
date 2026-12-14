@@ -1136,12 +1136,16 @@ export function buildTimeline(s: Stats, o: VideoOptions): Timeline {
 
 /** Fonts and every brand mark the video can show, so frames draw synchronously afterwards. */
 export async function loadAssets(s: Stats, base = "") {
-  await Promise.all([loadFonts(base), loadMarks([...s.agents.map((a) => agentMark(a.id, a.name)), ...s.models.map((m) => makerMark(m.id))])]);
+  // every character the stats can put on screen: a font's extended Latin file only loads for text that needs it
+  const text = [...new Set(JSON.stringify(s))].join("");
+  await Promise.all([loadFonts(base, text), loadMarks([...s.agents.map((a) => agentMark(a.id, a.name)), ...s.models.map((m) => makerMark(m.id))])]);
 }
 
-export async function loadFonts(base = "") {
+export async function loadFonts(base = "", text = "") {
   // The pages declare both faces in CSS and preload them: wait for those instead of fetching them again.
-  const declared = await Promise.all([document.fonts.load('400 100px "Geist Pixel"'), document.fonts.load('500 100px "Geist"')])
+  // Each face is split by unicode-range; asking with the text loads every file that text needs.
+  text = "Aa0" + text;
+  const declared = await Promise.all([document.fonts.load('400 100px "Geist Pixel"', text), document.fonts.load('500 100px "Geist"', text)])
     .then((r) => r.every((faces) => faces.length > 0))
     .catch(() => false);
   if (!declared) {

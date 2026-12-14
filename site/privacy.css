@@ -1,30 +1,3 @@
-@font-face {
-  font-family: "Geist Pixel";
-  src: url(fonts/GeistPixel-Square.woff2) format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist";
-  src: url(fonts/Geist-Variable.woff2) format("woff2");
-  font-weight: 400 560;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist Fallback";
-  src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
-  size-adjust: 109.06%;
-  ascent-override: 92.15%;
-  descent-override: 27.05%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "Geist Pixel Fallback";
-  src: local("Courier New"), local("Courier");
-  size-adjust: 87.7%;
-  ascent-override: 114.6%;
-  descent-override: 33.64%;
-  line-gap-override: 0%;
-}
 :root {
   --dim: #8f8f8f;
   --mute: #5c5c5c;
@@ -37,11 +10,11 @@ body {
   margin: 0;
   background: #000;
   color: #fff;
-  font: 400 17px/1.55 Geist, "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  font: 400 17px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
 }
-.px, code { font-family: "Geist Pixel", "Geist Pixel Fallback", ui-monospace, monospace; font-weight: 400; }
+.px, code { font-family: var(--pixel); font-weight: 400; }
 a { color: inherit; }
 .nav, main, .foot { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
 .nav { display: flex; align-items: center; gap: 14px; height: 76px; }
@@ -65,14 +38,14 @@ a { color: inherit; }
 .doc b { color: #fff; font-weight: 500; }
 .doc a { color: #fff; }
 .doc ul { padding-left: 20px; }
-.doc code, .doc kbd { font-family: "Geist Pixel", "Geist Pixel Fallback", ui-monospace, monospace; color: #fff; font-size: 0.92em; }
+.doc code, .doc kbd { font-family: var(--pixel); color: #fff; font-size: 0.92em; }
 .doc kbd { border: 1px solid #333; padding: 0 5px; }
 .table { overflow-x: auto; margin: 18px 0; }
 .doc table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .doc th { text-align: left; color: var(--mute); font-weight: 450; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); }
 .doc td { vertical-align: top; color: var(--dim); padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line); }
 .doc td:first-child { color: #fff; width: 32%; }
-.doc td:nth-child(2) { font-family: "Geist Pixel", "Geist Pixel Fallback", monospace; color: #c6f432; width: 24%; }
+.doc td:nth-child(2) { font-family: var(--pixel); color: #c6f432; width: 24%; }
 .updated { font-size: 14px !important; color: var(--mute) !important; }
 .foot { border-top: 1px solid var(--line); padding-top: 0; padding-bottom: 40px; color: var(--mute); font-size: 14px; display: grid; gap: 40px; }
 .foot-bottom { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px solid var(--line); padding-top: 24px; font-size: 13px; }

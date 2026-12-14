@@ -34,7 +34,9 @@ export function rankCard(s: Stats, accent: string) {
   }
   let rank = ranks[0];
   paint(rank);
-  document.fonts.ready.then(() => paint(rank));
+  // the card spells out the country and the archetype: load the pixel font files those characters need
+  const text = ranks.map((r) => METRICS[r.metric][0]).join("") + countryName(s.global?.country || "") + s.archetype.title;
+  document.fonts.load('100px "Geist Pixel"', "Aa0#/" + text).then(() => paint(rank), () => {});
   const select = document.querySelector<HTMLSelectElement>("#rank-select")!;
   select.onchange = () => { rank = ranks[select.selectedIndex]; paint(rank); };
   const save = document.querySelector<HTMLButtonElement>("#rank-save")!;

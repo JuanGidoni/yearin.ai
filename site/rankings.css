@@ -1,18 +1,7 @@
-@font-face {
-  font-family: "Geist Pixel";
-  src: url(fonts/GeistPixel-Square.woff2) format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist";
-  src: url(fonts/Geist-Variable.woff2) format("woff2");
-  font-weight: 400 560;
-  font-display: swap;
-}
 :root { color-scheme:dark; --lime:#c6f432; --muted:#a4a4ab; --edge:#29292f; }
 * { box-sizing:border-box; }
-body { margin:auto; padding:0 26px; background:#050506; max-width:1210px; color:white; font:15px/1.45 Geist,sans-serif; }
-.px, h2, strong, .num { font:400 27px/1.12 "Geist Pixel",monospace; }
+body { margin:auto; padding:0 26px; background:#050506; max-width:1210px; color:white; font:15px/1.45 var(--sans); }
+.px, h2, strong, .num { font:400 27px/1.12 var(--pixel); }
 header,.heading,.filters,nav,.row,#legend,#status { display:flex; align-items:center; gap:12px; }
 header,.heading { justify-content:space-between; }
 header { height:78px; }

@@ -82,6 +82,8 @@ export async function readRecap(req: Request, env: Env, uuid: string, image: boo
   // The whole page is rendered here, styles inline: it arrives in its final layout and the script only adds behavior.
   const css = await recapCSS(env, origin);
   const sans = css && /url\((\/fonts\/Geist-Variable\.[\w.]+\.woff2)\)/.exec(css)?.[1];
+  // as a header too: the browser (or Cloudflare's Early Hints) starts the font before the HTML arrives
+  if (sans) headers.set("link", `<${sans}>; rel=preload; as=font; type="font/woff2"; crossorigin`);
   const styles = css
     ? (sans ? `<link rel="preload" href="${sans}" as="font" type="font/woff2" crossorigin>` : "") + `<style>${css}</style>`
     : `<link rel="stylesheet" href="/recap/app.css">`;

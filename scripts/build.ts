@@ -232,7 +232,8 @@ export async function buildSite(o: { out?: string; site?: string; minify?: boole
   cpSync(join(root, "site/public"), out, { recursive: true });
   // the 404 page carries its few rules and the fonts' CSS (pixel font inside) instead of a whole stylesheet
   const fontRules = fonts(fontCSS()).replace(`url(/fonts/${pixel})`, () => `url(${pixelURI})`);
-  writeFileSync(join(out, "404.html"), fonts(readFileSync(join(out, "404.html"), "utf8")).replace("/*FONTS*/", () => minCSS(fontRules)));
+  const notFound = fonts(readFileSync(join(out, "404.html"), "utf8")).replace(/<style>([\s\S]*?)<\/style>/, (_, s: string) => `<style>${minCSS(s.replace("/*FONTS*/", () => fontRules))}</style>`);
+  writeFileSync(join(out, "404.html"), o.minify === false ? notFound : minHTML(notFound));
   // Cloudflare static assets: content-hashed files never change, so browsers keep them for a year
   const sansFont = readdirSync(join(out, "fonts")).find((f) => f.startsWith("Geist-Variable."));
   const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";

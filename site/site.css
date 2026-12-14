@@ -123,7 +123,7 @@ h1 {
 .summary {
   font-size: clamp(16px, 1.4vw, 19px);
   color: var(--dim);
-  max-width: 44ch;
+  max-width: 29.17em;  /* 44ch of Geist, in em: ch follows the font in use, so the box would change width (and its lines wrap) when Geist replaces the fallback */
   margin: 0 0 40px;
   text-wrap: balance;
 }
@@ -576,7 +576,7 @@ h2 {
   margin-bottom: 18px;
 }
 .private p {
-  max-width: 60ch;
+  max-width: 39.78em; /* 60ch of Geist */
   font-size: 19px;
 }
 
@@ -845,7 +845,7 @@ h2 {
 .levels > p {
   color: var(--dim);
   margin: 0 0 36px;
-  max-width: 56ch;
+  max-width: 37.13em; /* 56ch of Geist */
 }
 .select {
   --c: #3d8bff;
@@ -920,7 +920,7 @@ h2 {
 }
 .stage-req {
   margin: 0;
-  max-width: 32ch;
+  max-width: 21.22em; /* 32ch of Geist */
   min-height: 3.1em; /* two lines, so the icon does not jump between titles */
   font-size: 19px;
   color: #d4d4d4;
@@ -1225,7 +1225,7 @@ h2 {
 }
 .private-grid p {
   font-size: 17px;
-  max-width: 46ch;
+  max-width: 30.5em; /* 46ch of Geist */
 }
 @media (max-width: 860px) {
   .private-grid { grid-template-columns: 1fr; gap: 28px; }
@@ -1326,7 +1326,7 @@ h2 {
   margin: 0;
   color: var(--dim);
   font-size: 15px;
-  max-width: 46ch;
+  max-width: 30.5em; /* 46ch of Geist */
 }
 .made a {
   color: #fff;
